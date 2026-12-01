@@ -237,3 +237,171 @@ $("#drawer").addEventListener("click", (e) => {
   const b = e.target.closest("[data-cact]");
   if (b && state.drawer?.type === "container") containerOp(state.drawer.key, b.dataset.cact);
 });
+
+// ---------------------------------------------------------------- archivos
+const files = { data: null, roots: [], filter: "", uploads: [] };
+const filesHref = (p) => href("files", p);
+
+Object.assign(SHELLS, {
+  files: () => `
+    <div class="page-head"><div><h1>Archivos</h1><p id="fsSum">Sube, descarga y organiza archivos de las carpetas permitidas.</p></div>
+      <div class="btn-row" id="fsActions"></div></div>
+    <div id="fsBody"></div>`,
+});
+
+LOADERS.files = async () => {
+  const blocked = manageBlocked();
+  if (blocked) { $("#fsBody").innerHTML = blocked; return; }
+  let path = parseHash().ref;
+  try {
+    if (!files.roots.length || files.node !== state.nodeId) {
+      files.roots = (await apiX("files/roots")).roots;
+      files.node = state.nodeId;
+    }
+    if (!files.roots.length) {
+      $("#fsBody").innerHTML = `<div class="notice warn">${icon("folder")}<div><b>No hay carpetas configuradas.</b> Define <code>FILE_ROOTS</code> en el <code>.env</code> (p. ej. <code>FILE_ROOTS=/home,/srv</code>) y reinicia el ejecutor.</div></div>`;
+      return;
+    }
+    if (!path) path = files.roots[0];
+    files.data = await apiX(`files/list?path=${enc(path)}`);
+  } catch (e) {
+    $("#fsBody").innerHTML = `<div class="notice crit">${icon("warn")}<div><b>No se pudo abrir ${esc(path || "")}</b><br>${esc(e.message)}<br><br><a class="link" href="${filesHref(files.roots[0] || "")}">Volver al inicio</a></div></div>`;
+    return;
+  }
+  renderFiles();
+};
+
+function renderFiles() {
+  const d = files.data;
+  const rel = d.path.slice(d.root.length).split("/").filter(Boolean);
+  let acc = d.root;
+  const crumbs = [`<a href="${filesHref(d.root)}">${icon("folder", "ficon dir").replace('class="', 'style="margin-right:4px" class="')}${esc(d.root)}</a>`]
+    .concat(rel.map((p) => { acc += "/" + p; return `<span class="sep">/</span><a href="${filesHref(acc)}">${esc(p)}</a>`; }));
+  $("#fsSum").innerHTML = `${d.entries.length} elementos · ${fmtBytes(d.free)} libres de ${fmtBytes(d.total)}`;
+  $("#fsActions").innerHTML = `
+    <button class="btn" id="fsMkdir">${icon("plus")} Carpeta</button>
+    <label class="btn primary" style="cursor:pointer">${icon("upload")} Subir<input type="file" id="fsUpload" multiple hidden></label>`;
+  const q = files.filter.toLowerCase();
+  const items = d.entries.filter((e) => !q || e.name.toLowerCase().includes(q));
+  $("#fsBody").innerHTML = `
+    <div class="toolbar">
+      ${files.roots.length > 1 ? seg("fsRoot", files.roots.map((r) => [r, esc(r)]), d.root) : ""}
+      <div class="crumbs-path">${crumbs.join("")}</div>
+      <span class="grow"></span>
+      <label class="search">${icon("search")}<input type="search" id="fsFilter" placeholder="Filtrar en esta carpeta…" value="${esc(files.filter)}"></label>
+    </div>
+    <div class="uploads" id="fsUploads"></div>
+    <div class="card table-wrap drop" id="fsDrop"><table class="tbl"><thead><tr><th>Nombre</th><th class="num">Tamaño</th><th class="num hide-sm">Modificado</th><th class="hide-sm">Dueño</th><th class="hide-sm">Permisos</th><th></th></tr></thead><tbody>
+      ${d.parent ? `<tr data-fs-dir="${esc(d.parent)}" style="cursor:pointer"><td colspan="6">${icon("up", "ficon")}<span class="muted">..</span></td></tr>` : ""}
+      ${items.map((e) => {
+        const p = (d.path === "/" ? "" : d.path) + "/" + e.name;
+        const isDir = e.type === "dir";
+        return `<tr ${isDir ? `data-fs-dir="${esc(p)}"` : `data-fs-file="${esc(p)}"`} style="cursor:pointer">
+          <td><span class="name">${icon(isDir ? "folder" : "file", "ficon" + (isDir ? " dir" : ""))}${esc(e.name)}</span>${e.link ? ` <span class="tag ${e.outside ? "warn" : ""}" title="${e.outside ? "Apunta fuera de las carpetas permitidas: no se puede abrir" : "Enlace simbólico"}">enlace${e.outside ? " externo" : ""}</span>` : ""}</td>
+          <td class="num dim">${e.size != null ? fmtBytes(e.size) : ""}</td>
+          <td class="num dim hide-sm">${e.mtime ? esc(fmtWhen(e.mtime)) : ""}</td>
+          <td class="dim hide-sm">${esc(e.owner || "")}${e.group && e.group !== e.owner ? `:${esc(e.group)}` : ""}</td>
+          <td class="mono dim hide-sm" style="font-size:12px">${esc(e.mode || "")}</td>
+          <td><div class="row-actions">
+            ${!isDir ? `<a class="btn sm ghost icon-only" title="Descargar" href="/api/nodes/${enc(state.nodeId)}/x/files/download?path=${enc(p)}" download>${icon("download")}</a>` : ""}
+            <button class="btn sm ghost icon-only" title="Renombrar" data-fs-rename="${esc(p)}">${icon("edit")}</button>
+            <button class="btn sm ghost icon-only" title="Borrar" data-fs-del="${esc(p)}" data-fs-isdir="${isDir ? 1 : 0}">${icon("trash")}</button>
+          </div></td></tr>`;
+      }).join("") || `<tr><td colspan="6" class="empty">${q ? "Nada coincide con el filtro" : "Carpeta vacía. Arrastra archivos aquí para subirlos."}</td></tr>`}
+    </tbody></table></div>`;
+  renderUploads();
+  bindFiles();
+}
+
+function bindFiles() {
+  const d = files.data;
+  $("#fsFilter").oninput = (e) => { files.filter = e.target.value; const pos = e.target.selectionStart; renderFiles(); const f = $("#fsFilter"); f.focus(); f.setSelectionRange(pos, pos); };
+  if ($("#fsRoot")) $("#fsRoot").onclick = (e) => { const b = e.target.closest("button"); if (b) location.hash = filesHref(b.dataset.v); };
+  $("#fsUpload").onchange = (e) => { uploadFiles([...e.target.files], d.path); e.target.value = ""; };
+  $("#fsMkdir").onclick = async () => {
+    const name = await dialog({ title: "Nueva carpeta", body: `<p>Dentro de <code>${esc(d.path)}</code></p>`, ok: "Crear", input: { placeholder: "nombre" } });
+    if (name && await act(`Carpeta «${name}» creada`, () => apiX("files/mkdir", { method: "POST", body: { path: d.path, name } }))) LOADERS.files();
+  };
+  const tbody = $("#fsDrop tbody");
+  tbody.onclick = async (e) => {
+    const ren = e.target.closest("[data-fs-rename]"), del = e.target.closest("[data-fs-del]");
+    if (e.target.closest("a")) return;
+    if (ren) {
+      const p = ren.dataset.fsRename, old = p.split("/").pop();
+      const name = await dialog({ title: "Renombrar", ok: "Renombrar", input: { value: old, selectBase: true } });
+      if (name && name !== old && await act("Renombrado", () => apiX("files/rename", { method: "POST", body: { path: p, name } }))) LOADERS.files();
+      return;
+    }
+    if (del) {
+      const p = del.dataset.fsDel, isDir = del.dataset.fsIsdir === "1";
+      const ok = await dialog({ title: `¿Borrar ${isDir ? "la carpeta" : "el archivo"}?`, danger: true, ok: "Borrar",
+        body: `<p><code>${esc(p)}</code></p>${isDir ? "<p><b>Se borrará con todo su contenido.</b> No hay papelera: no se puede deshacer.</p>" : "<p>No hay papelera: no se puede deshacer.</p>"}` });
+      if (ok && await act("Borrado", () => apiX("files/delete", { method: "POST", body: { path: p } }))) LOADERS.files();
+      return;
+    }
+    const row = e.target.closest("tr");
+    if (row?.dataset.fsDir) { files.filter = ""; location.hash = filesHref(row.dataset.fsDir); }
+    else if (row?.dataset.fsFile) {
+      const a = document.createElement("a");
+      a.href = `/api/nodes/${enc(state.nodeId)}/x/files/download?path=${enc(row.dataset.fsFile)}`;
+      a.download = ""; a.click();
+    }
+  };
+  const drop = $("#fsDrop");
+  let depth = 0;
+  drop.ondragenter = (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); depth++; drop.classList.add("over"); } };
+  drop.ondragover = (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
+  drop.ondragleave = () => { if (--depth <= 0) { depth = 0; drop.classList.remove("over"); } };
+  drop.ondrop = (e) => {
+    e.preventDefault(); depth = 0; drop.classList.remove("over");
+    const list = [...(e.dataTransfer?.files || [])].filter((f) => f.size || f.type);  // las carpetas llegan como "archivos" vacíos sin tipo
+    if (list.length) uploadFiles(list, d.path);
+    else toast("Solo se pueden soltar archivos (no carpetas)", true);
+  };
+}
+
+function renderUploads() {
+  const box = $("#fsUploads");
+  if (!box) return;
+  box.innerHTML = files.uploads.map((u) => `<div class="upload-item">${icon(u.state === "error" ? "warn" : "upload", "ficon")}
+    <span class="name" title="${esc(u.name)}">${esc(u.name)}</span>${bar(u.pct, 101, 101)}
+    <span class="mono dim" style="width:150px;text-align:right">${u.state === "error" ? `<span style="color:var(--crit)">${esc(u.error)}</span>` : u.state === "done" ? "listo" : `${u.pct.toFixed(0)}% · ${fmtBytes(u.size)}`}</span></div>`).join("");
+}
+
+async function uploadFiles(list, dir) {
+  const node = state.nodeId;
+  for (const f of list) {
+    const u = { name: f.name, size: f.size, pct: 0, state: "up" };
+    files.uploads.push(u);
+    renderUploads();
+    let overwrite = false;
+    for (;;) {
+      const res = await xhrUpload(f, dir, overwrite, node, (p) => { u.pct = p; renderUploads(); });
+      if (res.status === 409 && !overwrite) {
+        if (await dialog({ title: "Ya existe", body: `<p><code>${esc(f.name)}</code> ya existe en esta carpeta. ¿Reemplazarlo?</p>`, ok: "Reemplazar", danger: true })) { overwrite = true; continue; }
+        u.state = "error"; u.error = "omitido";
+      } else if (res.status >= 300 || res.status === 0) {
+        u.state = "error"; u.error = res.detail || `error ${res.status}`;
+      } else { u.state = "done"; u.pct = 100; }
+      break;
+    }
+    renderUploads();
+  }
+  const ok = files.uploads.filter((u) => u.state === "done").length;
+  toast(`Subida terminada: ${ok} de ${files.uploads.length}`, ok < files.uploads.length);
+  setTimeout(() => { files.uploads = files.uploads.filter((u) => u.state === "up"); renderUploads(); }, 4000);
+  if (state.sec === "files" && state.nodeId === node) LOADERS.files();
+}
+
+function xhrUpload(file, dir, overwrite, node, onProgress) {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `/api/nodes/${enc(node)}/x/files/upload?dir=${enc(dir)}&name=${enc(file.name)}&overwrite=${overwrite}`);
+    x.setRequestHeader("X-Homelab", "1");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress((e.loaded / e.total) * 100);
+    x.onload = () => { let detail; try { detail = JSON.parse(x.responseText).detail; } catch { /* */ } resolve({ status: x.status, detail }); };
+    x.onerror = () => resolve({ status: 0, detail: "conexión interrumpida" });
+    x.send(file);
+  });
+}

@@ -35,10 +35,10 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Iniciar / parar / reiniciar / pausar desde la ficha del contenedor
 - [x] Logs (últimas N líneas, auto-refresco, filtro)
 
-## Fase 3 — Archivos ⏳
-- [ ] Explorador de carpetas permitidas (`FILE_ROOTS`)
-- [ ] Subir (arrastrar y soltar, con progreso), descargar, crear carpeta, renombrar, borrar
-- [ ] Protección contra salirse de las carpetas (rutas, symlinks); dueño heredado de la carpeta
+## Fase 3 — Archivos ✅
+- [x] Explorador de carpetas permitidas (`FILE_ROOTS`)
+- [x] Subir (arrastrar y soltar, con progreso), descargar, crear carpeta, renombrar, borrar
+- [x] Protección contra salirse de las carpetas (rutas, symlinks); dueño heredado de la carpeta
 
 ## Fase 4 — Servicios (systemd) ⏳
 - [ ] Lista de servicios con estado y filtro
