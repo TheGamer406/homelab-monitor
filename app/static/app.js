@@ -99,13 +99,14 @@ const MANAGE = [
   { id: "services", label: "Servicios", icon: "cog", cap: "services" },
   { id: "firewall", label: "Firewall", icon: "shield", cap: "firewall" },
   { id: "audit", label: "Registro", icon: "list", cap: "audit" },
+  { id: "users", label: "Usuarios", icon: "user", cap: "users" },
 ];
 const secById = (id) => SECTIONS.find((s) => s.id === id) || MANAGE.find((s) => s.id === id);
 // permisos de la persona conectada (los aplica el servidor; aquí solo se adapta la interfaz)
 const perms = () => state.me?.perms || { role: "", view: [], manage: [] };
 const isAdmin = () => perms().role === "admin";
 const can = (cap) => perms().manage.includes(cap);
-const anyManage = () => perms().manage.some((c) => c !== "audit");
+const anyManage = () => perms().manage.some((c) => c !== "audit" && c !== "users");
 const sees = (sec) => {
   const m = MANAGE.find((x) => x.id === sec);
   return m ? can(m.cap) : perms().view.includes(sec);
@@ -154,17 +155,11 @@ async function api(path) {
 
 // ------------------------------------------------------------------ login
 function showLogin(msg = "") {
-  const box = $("#login");
-  if (!box.hidden && !msg) return;
   stopTimers();
-  box.hidden = false;
-  const enabled = state.me?.login_enabled !== false;
+  $("#login").hidden = false;
   $("#loginMsg").textContent = msg;
   $("#loginMsg").hidden = !msg;
-  $("#loginForm").hidden = !enabled;
-  $("#loginOff").hidden = enabled;
-  $("#loginCancel").hidden = !state.me?.perms;
-  if (state.me?.method === "tailscale" && state.me.login) $("#loginTs").textContent = `Tu cuenta de Tailscale (${state.me.login}) no tiene acceso a este panel.`;
+  $("#loginGithub").hidden = $("#loginOr").hidden = !state.me?.github;
   setTimeout(() => $("#loginUser")?.focus(), 0);
 }
 async function doLogin(e) {
@@ -303,9 +298,9 @@ function renderSidebar() {
   const me = state.me;
   const role = perms().role;
   $("#who").innerHTML = !me ? "" : `${icon("user")}<span class="lbl">${esc(me.name || me.login || "Invitado")}</span><span class="badge ${role === "admin" ? "ok" : ""}">${esc(ROLE_ES[role] || role || "—")}</span>`;
-  $("#who").title = `${me?.login || "sin identidad"} · ${me?.method === "system" ? "usuario del servidor" : me?.method === "tailscale" ? "vía Tailscale" : "anónimo"}`;
-  $("#authBtn").hidden = !me || (me.method !== "system" && !me.login_enabled);
-  $("#authBtn").textContent = me?.method === "system" ? "Cerrar sesión" : "Entrar con otro usuario";
+  $("#who").title = `${me?.login || ""} · ${{ local: "cuenta del panel", linux: "usuario del servidor", github: "GitHub" }[me?.method] || ""}`;
+  $("#authBtn").hidden = !me?.perms;
+  $("#pwBtn").hidden = me?.method !== "local";
 }
 
 function renderTop() {
@@ -1308,9 +1303,12 @@ window.addEventListener("resize", () => { drawCharts(); if (state.sec === "overv
 // se arranca cuando todos los scripts (incluido manage.js) están cargados
 window.addEventListener("DOMContentLoaded", async () => {
   $("#loginForm").onsubmit = doLogin;
-  $("#authBtn").onclick = () => (state.me?.method === "system" ? doLogout() : showLogin());
-  $("#loginCancel").onclick = () => { if (state.me?.perms) $("#login").hidden = true; };
+  $("#authBtn").onclick = doLogout;
+  $("#pwBtn").onclick = () => window.changeOwnPassword?.();
+  // error que vuelve del login con GitHub (/?login_error=...)
+  const err = new URLSearchParams(location.search).get("login_error");
+  if (err) history.replaceState(null, "", location.pathname + location.hash);
   try { state.me = await api("/api/me"); } catch { state.me = null; }
-  if (!state.me?.perms) { showLogin(); return; }
+  if (!state.me?.perms) { showLogin(err || ""); return; }
   route();
 });

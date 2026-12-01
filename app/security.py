@@ -1,13 +1,7 @@
-"""Identidad, roles, CSRF y registro de auditoría del hub.
+"""Identidad (sesión), permisos, CSRF y registro de auditoría del hub.
 
-Identidad: `tailscale serve` añade las cabeceras Tailscale-User-Login / -Name a cada
-petición que viene de un usuario del tailnet (y descarta las que mande el cliente).
-El hub escucha solo en 127.0.0.1, así que esas cabeceras solo pueden venir de
-tailscale serve o de un proceso local del propio servidor.
-
-Además se puede entrar con un usuario del servidor (ver access.py y config/access.yml).
-Admins por Tailscale = ADMINS (logins separados por coma) o, si no se define, el dueño de
-este nodo. AUTH=none desactiva todo esto (todos admin): solo para redes de confianza.
+El login es obligatorio (ver access.py): sin una sesión válida no se ve nada. Tailscale es solo la
+red privada por la que se llega al panel; ya no da acceso por sí mismo.
 """
 from __future__ import annotations
 
@@ -18,84 +12,35 @@ import threading
 import time
 from pathlib import Path
 
-import httpx
 from fastapi import HTTPException, Request
 
 import access
 
 log = logging.getLogger("security")
 
-AUTH = os.environ.get("AUTH", "tailscale").lower()
-ADMINS_ENV = {x.strip().lower() for x in os.environ.get("ADMINS", "").split(",") if x.strip()}
-TAILSCALE_SOCK = os.environ.get("TAILSCALE_SOCK", "/var/run/tailscale/tailscaled.sock")
 AUDIT_FILE = Path(os.environ.get("AUDIT_FILE", "/data/audit.jsonl"))
 AUDIT_MAX_BYTES = 5 * 1024 * 1024
 CSRF_HEADER = "x-homelab"
 
-_owner: tuple[float, str | None] = (0.0, None)
-
-
-def tailnet_owner() -> str | None:
-    """Login del dueño de este nodo en Tailscale (cacheado 5 min)."""
-    global _owner
-    if time.time() - _owner[0] < 300:
-        return _owner[1]
-    login = None
-    try:
-        with httpx.Client(transport=httpx.HTTPTransport(uds=TAILSCALE_SOCK), timeout=4) as c:
-            d = c.get("http://local-tailscaled.sock/localapi/v0/status",
-                      headers={"Host": "local-tailscaled.sock"}).json()
-        uid = (d.get("Self") or {}).get("UserID")
-        login = ((d.get("User") or {}).get(str(uid)) or {}).get("LoginName")
-    except Exception as e:  # noqa: BLE001
-        log.debug("no se pudo leer el dueño del tailnet: %s", e)
-    _owner = (time.time(), login.lower() if login else None)
-    return _owner[1]
-
-
-def admins() -> set[str]:
-    if ADMINS_ENV:
-        return ADMINS_ENV
-    o = tailnet_owner()
-    return {o} if o else set()
-
 
 def identity(request: Request) -> dict:
-    """Quién hace la petición y con qué permisos (perms=None -> sin acceso)."""
-    if AUTH == "none":
-        return {"login": "local", "name": "Administrador", "method": "none", "perms": access.ADMIN()}
-    # 1) sesión iniciada con un usuario del servidor
-    user = access.session_user(request.cookies.get(access.COOKIE))
-    if user:
-        p = access.user_perms(user)
-        if p:
-            u = access.system_user(user) or {}
-            return {"login": user, "name": u.get("gecos") or user, "method": "system", "perms": p}
-    # 2) identidad de Tailscale (la pone tailscale serve)
-    login = (request.headers.get("tailscale-user-login") or "").strip()
-    name = (request.headers.get("tailscale-user-name") or "").strip() or login
-    if login:
-        if login.lower() in admins():
-            return {"login": login, "name": name, "method": "tailscale", "perms": access.ADMIN()}
-        ts = {k.lower(): v for k, v in (access.config.get().get("tailscale") or {}).items()}
-        if login.lower() in ts:
-            p = access.perms_from(ts[login.lower()], login)
-            if p:
-                return {"login": login, "name": name, "method": "tailscale", "perms": p}
-    # 3) anónimo: lo que diga access.yml (por defecto, nada)
-    anon = access.config.get().get("anonymous", "none")
-    p = None if anon in (None, "none", False) else access.perms_from(anon, "anonymous")
-    return {"login": login or None, "name": name or None, "method": "anonymous", "perms": p}
+    """Quién hace la petición. Sin sesión válida no hay acceso (perms=None)."""
+    s = access.session_of(request.cookies.get(access.COOKIE))
+    if s:
+        who = access.principal(*s)
+        if who:
+            return who
+    return {"login": None, "name": None, "method": None, "perms": None}
 
 
 def need(cap: str | None = None):
-    """Dependencia de FastAPI: exige acceso (y, si se indica, ese permiso de gestión)."""
+    """Dependencia de FastAPI: exige sesión (y, si se indica, ese permiso de gestión)."""
     def dep(request: Request) -> dict:
         who = identity(request)
         p = who["perms"]
         if p is None:
             raise HTTPException(401, "Inicia sesión para continuar")
-        if cap == "any-manage" and not p.manage:
+        if cap == "any-manage" and not (p.manage - {"audit", "users"}):
             raise HTTPException(403, "No tienes permisos de gestión")
         if cap and cap != "any-manage" and cap not in p.manage:
             raise HTTPException(403, f"No tienes permiso para esto ({cap})")

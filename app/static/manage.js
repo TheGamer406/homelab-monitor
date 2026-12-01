@@ -30,9 +30,10 @@ async function act(label, fn) {
 }
 
 // Diálogo de confirmación. Con `input` pide un texto y lo devuelve (o null si se cancela).
-function dialog({ title, body = "", ok = "Aceptar", danger = false, input = null }) {
+function dialog({ title, body = "", ok = "Aceptar", danger = false, input = null, wide = false }) {
   return new Promise((resolve) => {
     const m = $("#modal");
+    $("#modal .modal").classList.toggle("wide", wide);
     $("#modalTitle").textContent = title;
     $("#modalBody").innerHTML = body + (input ? `<input class="input" id="modalInput" value="${esc(input.value || "")}" placeholder="${esc(input.placeholder || "")}" autocomplete="off" spellcheck="false">` : "");
     const okB = $("#modalOk");
@@ -743,3 +744,154 @@ async function fwRuleDialog() {
       !(await dialog({ title: "¿Abrir a cualquier sitio?", danger: true, ok: "Sí, abrir", body: `<p>El puerto <code>${v.port}</code> quedará accesible desde ${state.snap?.network.public_ip ? "internet" : "toda la red"}. ¿Seguro? Si solo lo usas tú, mejor “Solo Tailscale”.</p>` }))) return;
   if (await act("Regla aplicada", () => apiX("fw/rule", { method: "POST", body: v }))) LOADERS.firewall();
 }
+
+// ---------------------------------------------------------------- usuarios
+const KIND_ES = { local: "Cuenta del panel", linux: "Usuario Linux", linux_group: "Grupo Linux", github: "GitHub" };
+const VIEW_ES = { overview: "Resumen", alerts: "Alertas", history: "Historial", containers: "Contenedores", processes: "Procesos",
+  network: "Red", ports: "Puertos", tailscale: "Tailscale", storage: "Almacenamiento", hardware: "Hardware" };
+const MANAGE_ES = { containers: "Contenedores", files: "Archivos", services: "Servicios", firewall: "Firewall", audit: "Registro", users: "Usuarios" };
+const ROLE_DESC = { admin: "Todo", operator: "Ve todo · gestiona contenedores y servicios", viewer: "Ve todo · no cambia nada", personalizado: "elige abajo qué ve y qué gestiona" };
+const acc = { data: null };
+
+Object.assign(SHELLS, {
+  users: () => `
+    <div class="page-head"><div><h1>Usuarios</h1><p>Quién puede entrar al panel y qué puede ver o hacer. El login es obligatorio para todos.</p></div>
+      <button class="btn primary" id="accNew">${icon("plus")} Nuevo acceso</button></div>
+    <div id="accBody"></div>`,
+});
+
+LOADERS.users = async () => {
+  $("#accNew").onclick = () => accountDialog();
+  if (!can("users")) { $("#accBody").innerHTML = manageBlocked("users"); $("#accNew").disabled = true; return; }
+  try { acc.data = await api("/api/access"); } catch (e) {
+    $("#accBody").innerHTML = `<div class="notice crit">${icon("warn")}<div>${esc(e.message)}</div></div>`; return;
+  }
+  renderAccess();
+};
+
+function permSummary(p) {
+  if (!p) return "—";
+  const role = p.role || "viewer";
+  let txt = ROLE_DESC[role] || role;
+  if (role === "personalizado") {
+    const v = (p.view || []).filter((x) => x !== "overview").map((x) => VIEW_ES[x]).join(", ");
+    const m = (p.manage || []).map((x) => MANAGE_ES[x]).join(", ");
+    txt = `Ve: ${v || "solo resumen"}${m ? ` · gestiona: ${m}` : ""}`;
+  }
+  const extra = [p.nodes?.length ? `nodos: ${p.nodes.join(", ")}` : "", p.files?.length ? `carpetas: ${p.files.join(", ")}` : ""].filter(Boolean).join(" · ");
+  return `<span class="tag ${role === "admin" ? "ok" : ""}">${esc(ROLE_ES[role] || role)}</span> <span class="muted" style="font-size:12.5px">${esc(txt)}</span>${extra ? `<div class="dim" style="font-size:12px;margin-top:2px">${esc(extra)}</div>` : ""}`;
+}
+
+function renderAccess() {
+  const d = acc.data;
+  const me = d.me;
+  const isMe = (a) => (a.kind === me.kind && a.name === me.name);
+  $("#accBody").innerHTML = `
+    ${d.github ? "" : `<div class="notice info">${icon("user")}<div><b>Entrar con GitHub está desactivado.</b> Para activarlo:
+      <ol style="margin:6px 0 0;padding-left:18px">
+        <li>En GitHub → Settings → Developer settings → <b>OAuth Apps</b> → New OAuth App.</li>
+        <li>Homepage URL: <code>${esc(d.github_callback.replace("/api/auth/github/callback", ""))}</code> · Authorization callback URL: ${copy(d.github_callback)}</li>
+        <li>Pon <code>GITHUB_CLIENT_ID</code> y <code>GITHUB_CLIENT_SECRET</code> en el <code>.env</code> y reinicia el monitor.</li>
+        <li>Aquí, añade un acceso de tipo <b>GitHub</b> con tu usuario de GitHub.</li></ol></div></div>`}
+    <div class="card table-wrap"><table class="tbl"><thead><tr><th>Acceso</th><th>Tipo</th><th>Permisos</th><th class="hide-sm">Último acceso</th><th></th></tr></thead><tbody>
+      ${d.accounts.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name)).map((a) => `<tr style="${a.disabled ? "opacity:.5" : ""}">
+        <td><span class="name">${esc(a.name)}</span>${a.display ? ` <span class="dim">· ${esc(a.display)}</span>` : ""}${isMe(a) ? ' <span class="tag ok">tú</span>' : ""}${a.disabled ? ' <span class="tag warn">desactivado</span>' : ""}</td>
+        <td><span class="kind ${a.kind}">${esc(KIND_ES[a.kind])}</span></td>
+        <td>${permSummary(a.perms)}</td>
+        <td class="hide-sm dim">${a.last_login ? esc(fmtWhen(a.last_login)) : a.kind === "linux_group" ? "—" : "nunca"}</td>
+        <td><div class="row-actions" style="opacity:1">
+          <button class="btn sm ghost icon-only" title="Editar permisos" data-acc-edit="${a.kind}:${esc(a.name)}">${icon("edit")}</button>
+          ${a.kind === "local" ? `<button class="btn sm ghost" title="Cambiar contraseña" data-acc-pw="${esc(a.name)}">Contraseña</button>` : ""}
+          ${isMe(a) ? "" : `<button class="btn sm ghost" data-acc-dis="${a.kind}:${esc(a.name)}:${a.disabled ? 0 : 1}">${a.disabled ? "Activar" : "Desactivar"}</button>
+          <button class="btn sm ghost icon-only" title="Borrar" data-acc-del="${a.kind}:${esc(a.name)}">${icon("trash")}</button>`}
+        </div></td></tr>`).join("") || `<tr><td colspan="5" class="empty">Sin cuentas</td></tr>`}
+    </tbody></table></div>
+    <div class="sec-title"><h2>Sesiones abiertas</h2></div>
+    <div class="card table-wrap"><table class="tbl"><thead><tr><th>Quién</th><th>Tipo</th><th class="hide-sm">IP</th><th class="hide-sm">Inició</th><th>Última actividad</th><th></th></tr></thead><tbody>
+      ${d.sessions.sort((a, b) => b.last - a.last).map((x) => `<tr><td class="name">${esc(x.user)}</td><td><span class="kind ${x.kind}">${esc(KIND_ES[x.kind] || x.kind)}</span></td>
+        <td class="hide-sm mono dim">${esc(x.ip || "")}</td><td class="hide-sm dim">${esc(fmtWhen(x.created))}</td><td class="dim">${esc(fmtAgo(x.last))}</td>
+        <td class="num"><button class="btn sm ghost" data-acc-revoke="${esc(x.id)}">Cerrar</button></td></tr>`).join("") || `<tr><td colspan="6" class="empty">Ninguna</td></tr>`}
+    </tbody></table></div>`;
+  $("#accBody").onclick = async (e) => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    const [kind, ...rest] = (t.dataset.accEdit || t.dataset.accDis || t.dataset.accDel || "").split(":");
+    if (t.dataset.accEdit) accountDialog(d.accounts.find((a) => a.kind === kind && a.name === rest.join(":")));
+    else if (t.dataset.accPw) {
+      const pw = await dialog({ title: `Nueva contraseña para ${t.dataset.accPw}`, ok: "Cambiar", body: `<p>Mínimo 10 caracteres. Se cerrarán sus sesiones abiertas.</p>`, input: { placeholder: "nueva contraseña" } });
+      if (pw && await act("Contraseña cambiada", () => postJSON("/api/access/password", { name: t.dataset.accPw, password: pw }))) LOADERS.users();
+    } else if (t.dataset.accDis) {
+      const off = rest.pop() === "1", name = rest.join(":");
+      if (off && !(await dialog({ title: `¿Desactivar ${name}?`, body: "<p>No podrá entrar y se cierran sus sesiones. Puedes reactivarlo cuando quieras.</p>", ok: "Desactivar", danger: true }))) return;
+      if (await act(off ? "Desactivado" : "Activado", () => postJSON("/api/access/disable", { kind, name, disabled: off }))) LOADERS.users();
+    } else if (t.dataset.accDel) {
+      const name = rest.join(":");
+      if (await dialog({ title: `¿Borrar el acceso ${name}?`, body: `<p>${esc(KIND_ES[kind])}. Se cierran sus sesiones.${kind === "linux" ? " El usuario de Linux no se toca, solo pierde el acceso al panel." : ""}</p>`, ok: "Borrar", danger: true })
+        && await act("Acceso borrado", () => postJSON("/api/access/delete", { kind, name }))) LOADERS.users();
+    } else if (t.dataset.accRevoke) {
+      if (await act("Sesión cerrada", () => postJSON("/api/access/revoke", { id: t.dataset.accRevoke }))) LOADERS.users();
+    }
+  };
+}
+
+async function postJSON(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Homelab": "1" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || `Error ${r.status}`);
+  return d;
+}
+
+async function accountDialog(a = null) {
+  const d = acc.data, editing = !!a;
+  const p = a?.perms || { role: "viewer" };
+  const kindSel = `<select class="input" id="acKind" ${editing ? "disabled" : ""}>${Object.entries(KIND_ES).map(([k, l]) => `<option value="${k}" ${(a?.kind || "local") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const checks = (id, opts, sel, labels, lock = []) => `<div class="chk-grid" id="${id}">${opts.map((o) => `<label class="chk"><input type="checkbox" value="${o}" ${sel.includes(o) || lock.includes(o) ? "checked" : ""} ${lock.includes(o) ? "disabled" : ""}>${esc(labels[o] || o)}</label>`).join("")}</div>`;
+  const body = `
+    <div class="form-grid">
+      <label class="field">Tipo${kindSel}</label>
+      <label class="field">Nombre<input class="input" id="acName" list="acList" value="${esc(a?.name || "")}" ${editing ? "disabled" : ""} autocomplete="off" spellcheck="false"></label>
+      <label class="field" id="acDisplayWrap">Nombre visible<input class="input" id="acDisplay" value="${esc(a?.display || "")}" placeholder="opcional"></label>
+      <label class="field" id="acPwWrap">Contraseña<input class="input" id="acPw" type="password" autocomplete="new-password" placeholder="mín. 10 caracteres"></label>
+    </div>
+    <datalist id="acList"></datalist>
+    <p class="dim" id="acHint" style="font-size:12px;margin:8px 0 0"></p>
+    <fieldset><legend>Rol</legend>
+      <select class="input" id="acRole">${[...d.roles, "personalizado"].map((r) => `<option value="${r}" ${p.role === r ? "selected" : ""}>${esc(ROLE_ES[r] || r)} — ${esc(ROLE_DESC[r])}</option>`).join("")}</select>
+      <div id="acCustom" style="margin-top:10px">
+        <div class="muted" style="font-size:12px">Puede ver</div>${checks("acView", d.view, p.view || [], VIEW_ES, ["overview"])}
+        <div class="muted" style="font-size:12px;margin-top:10px">Puede gestionar</div>${checks("acManage", d.manage, p.manage || [], MANAGE_ES)}
+      </div>
+    </fieldset>
+    <fieldset><legend>Límites (opcional)</legend>
+      <div class="muted" style="font-size:12px">Nodos (sin marcar = todos)</div>${checks("acNodes", d.nodes, p.nodes || [], { local: "local (este servidor)" })}
+      <label class="field" style="margin-top:10px">Carpetas en Archivos (una por línea; vacío = todas)<textarea class="input" id="acFiles" rows="2" placeholder="/srv/fotos">${esc((p.files || []).join("\n"))}</textarea></label>
+    </fieldset>`;
+  const pr = dialog({ title: editing ? `Editar acceso: ${a.name}` : "Nuevo acceso", body, ok: editing ? "Guardar" : "Crear", wide: true });
+  const sync = () => {
+    const k = $("#acKind").value;
+    $("#acPwWrap").style.display = k === "local" && !editing ? "" : "none";
+    $("#acDisplayWrap").style.display = k === "local" || k === "github" ? "" : "none";
+    $("#acCustom").style.display = $("#acRole").value === "personalizado" ? "" : "none";
+    $("#acList").innerHTML = (k === "linux" ? d.linux_users.map((u) => `<option value="${esc(u.name)}">${esc(u.gecos)}</option>`) : k === "linux_group" ? d.linux_groups.map((g) => `<option value="${esc(g)}">`) : []).join("");
+    $("#acHint").textContent = { local: "Cuenta propia del panel, con su contraseña.", linux: "Entra con su usuario y contraseña de Linux de este servidor.",
+      linux_group: "Cualquier usuario de este grupo de Linux podrá entrar con su contraseña de Linux.", github: "Usuario de GitHub (el de github.com/usuario)." }[k];
+  };
+  $("#acKind").onchange = $("#acRole").onchange = sync;
+  sync();
+  if (!(await pr)) return;
+  const vals = (id) => $$(`#${id} input:checked`).map((x) => x.value);
+  const role = $("#acRole").value;
+  const perms = { role, nodes: vals("acNodes"), files: $("#acFiles").value.split("\n").map((x) => x.trim()).filter(Boolean) };
+  if (role === "personalizado") Object.assign(perms, { view: vals("acView"), manage: vals("acManage") });
+  const body2 = { kind: $("#acKind").value, name: $("#acName").value.trim(), display: $("#acDisplay").value, perms };
+  if (!editing && body2.kind === "local") body2.password = $("#acPw").value;
+  if (await act(editing ? "Permisos guardados" : "Acceso creado", () => postJSON("/api/access/account", body2))) LOADERS.users();
+}
+
+// para cuentas locales: cambiar la propia contraseña
+window.changeOwnPassword = async () => {
+  const body = `<label class="field">Contraseña actual<input class="input" id="opCur" type="password" autocomplete="current-password"></label>
+    <label class="field" style="margin-top:10px">Nueva (mín. 10 caracteres)<input class="input" id="opNew" type="password" autocomplete="new-password"></label>`;
+  if (!(await dialog({ title: "Cambiar mi contraseña", body, ok: "Cambiar" }))) return;
+  await act("Contraseña cambiada", () => postJSON("/api/me/password", { current: $("#opCur").value, new: $("#opNew").value }));
+};

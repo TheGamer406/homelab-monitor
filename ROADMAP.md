@@ -60,7 +60,16 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Límite de intentos (por usuario y por IP) y logins en el registro
 - [x] Configuración local fuera de git (`config/*.yml`; solo se versionan los ejemplos)
 
-## Fase 7 — Próximo ⏳
+## Fase 7 — Login obligatorio ✅
+- [x] Sin acceso anónimo ni automático por Tailscale: siempre pantalla de login
+- [x] Continuar con GitHub (OAuth; id de cuenta fijado en el primer acceso)
+- [x] Usuario y contraseña: cuentas propias del panel (scrypt) o usuarios de Linux autorizados, en el mismo formulario
+- [x] Página **Usuarios**: crear, editar permisos, cambiar contraseña, desactivar, borrar, ver y cerrar sesiones
+- [x] `cli.py` para crear el primer administrador; migración automática del antiguo `config/access.yml`
+- [x] Siempre queda un admin; nadie puede quitarse su propio acceso de admin
+
+## Fase 8 — Próximo ⏳
+- [ ] Segundo factor (TOTP) para cuentas del panel y usuarios de Linux
 - [ ] Firewall: reglas en la cadena `DOCKER-USER` (persistentes) para cerrar puertos de Docker sin tocar el compose
 - [ ] Contenedores: actualizar imagen / recrear stack de compose
 - [ ] Historial persistente (SQLite) para que no se pierda al reiniciar

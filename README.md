@@ -1,8 +1,8 @@
 # Homelab Monitor
 
 Panel ligero para **monitorear y gestionar** los servidores de tu homelab desde el navegador.
-Pensado para acceder por [Tailscale](https://tailscale.com): sin contraseñas nuevas, sin puertos
-abiertos a internet.
+Pensado para acceder por [Tailscale](https://tailscale.com) (sin puertos abiertos a internet), con
+login obligatorio por GitHub, cuenta propia o usuario del servidor.
 
 - **Monitor** (~50 MB de RAM): CPU por núcleo, RAM/swap, temperaturas, GPU NVIDIA, discos e I/O,
   red e IPs, peers de Tailscale, puertos en escucha con su proceso o contenedor, contenedores
@@ -38,7 +38,7 @@ Lee esto antes de activar la gestión: el ejecutor equivale a tener **root** en 
 |---|---|---|
 | **Monitor** (`homelab-monitor`) | Leer métricas del host | Escucha solo en `127.0.0.1`; se publica únicamente dentro del tailnet con `tailscale serve` |
 | **Ejecutor** (`homelab-executor`) | Cambios en el host | Opt-in (`--profile manage`), **sin red** (solo un socket unix con el monitor), solo operaciones concretas y validadas (no hay "ejecutar comando") |
-| **Usuarios** | — | Identidad de Tailscale o login con usuario del servidor; permisos por usuario/grupo en `config/access.yml` (ver abajo) |
+| **Usuarios** | — | Login obligatorio (GitHub, cuenta del panel o usuario de Linux) y permisos por persona (ver abajo) |
 | **Peticiones** | — | Cabecera anti-CSRF obligatoria en todo lo que cambia algo |
 | **Registro** | — | Cada acción queda en `data/audit.jsonl` (quién, qué, nodo, resultado) y en la página **Registro** |
 
@@ -53,44 +53,45 @@ Barandillas incluidas:
 
 ## Quién puede entrar y qué puede hacer
 
-Hay dos formas de entrar:
+**El login es obligatorio para todos.** Estar en el tailnet solo te deja llegar a la pantalla de login.
+Se puede entrar de dos formas:
 
-1. **Tailscale** — los `ADMINS` del `.env` (por defecto, el dueño del nodo) entran directos como admin.
-   Otras cuentas de Tailscale pueden tener permisos en `config/access.yml`.
-2. **Usuario del servidor** — usuario y contraseña de Linux del hub (pantalla de login). Solo entran
-   los usuarios o grupos que aparezcan en `config/access.yml`; `root` nunca.
+- **Continuar con GitHub** (si lo configuras, ver abajo).
+- **Usuario y contraseña**: una cuenta propia del panel **o** un usuario de Linux del servidor
+  autorizado (con su contraseña de Linux). Es el mismo formulario; `root` nunca puede entrar.
+
+Los accesos se gestionan en la página **Usuarios** (o con `cli.py`). Tipos: cuenta del panel,
+usuario de Linux, grupo de Linux y cuenta de GitHub. Cada acceso tiene un rol (`admin`,
+`operator`, `viewer`) o permisos a medida: qué secciones ve, qué gestiona (`containers`, `files`,
+`services`, `firewall`, `audit`, `users`), a qué nodos accede y qué carpetas ve en Archivos.
+
+**Primer administrador** (instalación nueva):
 
 ```bash
-cp config/access.example.yml config/access.yml   # se recarga sola al guardar
+docker exec -it homelab-monitor python cli.py allow-linux tu-usuario --role admin   # con tu contraseña de Linux
+# o una cuenta propia del panel:
+docker exec -it homelab-monitor python cli.py add-local admin --role admin
 ```
 
-```yaml
-users:
-  tu-usuario: admin
-  ana: viewer                       # ve todo, no gestiona nada
-  pedro: operator                   # ve todo, gestiona contenedores y servicios
-  fotos:                            # a medida
-    view: [overview]
-    manage: [files]
-    files: [/srv/fotos]             # en Archivos solo ve esta carpeta
-groups:
-  homelab: viewer                   # cualquiera del grupo Linux "homelab"
-anonymous: none                     # sin sesión: pantalla de login
-```
+**Login con GitHub:** crea una OAuth App en GitHub → Settings → Developer settings → OAuth Apps con
+callback `<tu URL>/api/auth/github/callback` (la página Usuarios te muestra la URL exacta), pon
+`GITHUB_CLIENT_ID` y `GITHUB_CLIENT_SECRET` en el `.env`, reinicia, y añade tu usuario de GitHub en
+**Usuarios**. El id numérico de la cuenta se fija en el primer acceso, así que renombrar otra cuenta
+de GitHub a tu nombre no da acceso.
 
-Permisos: `view` (secciones del monitor), `manage` (`containers`, `files`, `services`, `firewall`,
-`audit`), `nodes` (a qué nodos accede) y `files` (carpetas). El servidor aplica los permisos: lo que no
-puedes ver no llega a tu navegador. Las contraseñas se comprueban contra `/etc/shadow` (yescrypt/SHA-512),
-con 5 intentos por usuario y 20 por IP cada 10 minutos. Las sesiones duran 24 h sin uso (7 días como
-máximo) y en disco solo se guarda su hash.
+Seguridad del login: el servidor aplica los permisos (lo que no puedes ver no llega a tu navegador);
+contraseñas del panel con scrypt y de Linux contra `/etc/shadow`; 5 intentos por usuario y 20 por IP
+cada 10 minutos; sesiones de 24 h sin uso (7 días como máximo), guardadas como hash y revocables desde
+**Usuarios**; siempre debe quedar un administrador, y nadie puede quitarse a sí mismo el acceso de admin.
+Todo queda en el **Registro**.
 
 ## Configuración (`.env`)
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `AGENT_TOKEN` | — | Secreto compartido entre hub y agentes |
-| `ADMINS` | dueño del nodo | Logins de Tailscale con permiso de gestión, separados por coma |
-| `AUTH` | `tailscale` | `none` = todos admin (solo en redes de total confianza) |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | — | Activan "Continuar con GitHub" |
+| `PUBLIC_URL` | se deduce | URL con la que abres el panel (para el callback de GitHub) |
 | `FILE_ROOTS` | `/home,/srv,/mnt,/media` | Carpetas visibles en el gestor de archivos |
 | `DOCKER_RUNTIME` | `runc` | `nvidia` si hay GPU NVIDIA |
 | `MONITOR_PORT` | `7070` | Puerto local del monitor |
@@ -131,8 +132,9 @@ navegador ──HTTPS (tailnet)──▶ tailscale serve ──▶ monitor/hub :
 app/
   main.py         API del hub/agente, permisos y reenvío de acciones
   collector.py    métricas del host
-  access.py       login con usuarios del servidor, sesiones, permisos, filtrado de datos
-  security.py     identidad (sesión / Tailscale), CSRF, registro de auditoría
+  access.py       cuentas, login (panel / Linux / GitHub), sesiones, permisos, filtrado de datos
+  security.py     identidad por sesión, CSRF, registro de auditoría
+  cli.py          gestión de accesos desde la terminal
   proxy.py        reenvío al ejecutor local o al agente remoto (streaming)
   executor/       docker_ops, files_ops, systemd_ops, firewall_ops
   static/         interfaz (HTML/CSS/JS sin dependencias ni build)

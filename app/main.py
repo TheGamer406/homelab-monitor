@@ -10,14 +10,16 @@ import hmac
 import json
 import logging
 import os
+import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 import httpx
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import access
@@ -157,36 +159,48 @@ if MODE == "hub":
             raise HTTPException(404, "nodo no encontrado")
         return r
 
+    # ------------------------------------------------------------ sesión
+    def client_ip(request: Request) -> str:
+        return request.client.host if request.client else "?"
+
+    def start_session(response: Response, request: Request, kind: str, name: str) -> None:
+        token = access.new_session(kind, name, client_ip(request))
+        response.set_cookie(access.COOKIE, token, max_age=access.SESSION_MAX, httponly=True, samesite="strict",
+                            secure=request.url.scheme == "https", path="/")
+        access.store.touch(kind, name)
+
+    def public_url(request: Request) -> str:
+        if url := os.environ.get("PUBLIC_URL"):
+            return url.rstrip("/")
+        proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+        return f"{proto}://{host}"
+
     @app.get("/api/me")
     def me(request: Request):
         who = security.identity(request)
-        return {**security.public_who(who), "auth": security.AUTH, "login_enabled": access.login_enabled(),
-                "manage_local": proxy.executor_available()}
+        return {**security.public_who(who), "github": access.github_enabled(),
+                "manage_local": proxy.executor_available() if who["perms"] else None}
 
     @app.post("/api/login")
     def login(body: dict, request: Request, response: Response):
         if request.headers.get(security.CSRF_HEADER) != "1":
             raise HTTPException(403, "Falta la cabecera anti-CSRF")
-        user = str(body.get("username") or "").strip()
+        user = str(body.get("username") or "").strip().lower()[:64]
         pw = str(body.get("password") or "")
-        ip = request.client.host if request.client else "?"
-        if not access.login_enabled():
-            raise HTTPException(400, "El acceso con usuario del servidor no está configurado (config/access.yml)")
+        ip = client_ip(request)
         wait = access.blocked_for(f"ip:{ip}", f"user:{user}")
         if wait:
             raise HTTPException(429, f"Demasiados intentos. Espera {max(wait // 60, 1)} min.")
-        ok = bool(user) and len(pw) <= 1024 and access.check_password(user, pw)
-        perms = access.user_perms(user) if ok else None
-        if not perms:
+        found = access.authenticate(user, pw)
+        if not found:
             access.add_fail(f"ip:{ip}", f"user:{user}")
-            security.audit({"login": user or "?", "method": "system"}, "-", "login", {"ip": ip}, 401,
+            security.audit({"login": user or "?", "method": "password"}, "-", "login", {"ip": ip}, 401,
                            "contraseña incorrecta o usuario sin acceso")
             raise HTTPException(401, "Usuario o contraseña incorrectos, o el usuario no tiene acceso al panel")
         access.clear_fails(f"ip:{ip}", f"user:{user}")
-        token = access.new_session(user, ip)
-        response.set_cookie(access.COOKIE, token, max_age=access.SESSION_MAX, httponly=True, samesite="strict",
-                            secure=request.url.scheme == "https", path="/")
-        security.audit({"login": user, "method": "system"}, "-", "login", {"ip": ip}, 200)
+        start_session(response, request, *found)
+        security.audit({"login": found[1], "method": found[0]}, "-", "login", {"ip": ip}, 200)
         return {"ok": True}
 
     @app.post("/api/logout")
@@ -194,6 +208,139 @@ if MODE == "hub":
         access.end_session(request.cookies.get(access.COOKIE))
         response.delete_cookie(access.COOKIE, path="/")
         return {"ok": True}
+
+    @app.post("/api/me/password")
+    def change_own_password(body: dict, request: Request, who: dict = Depends(security.need())):
+        if who["method"] != "local":
+            raise HTTPException(400, "Solo las cuentas locales del panel tienen contraseña propia")
+        if not access.verify_password(str(body.get("current") or ""), (access.store.find("local", who["login"]) or {}).get("hash", "")):
+            raise HTTPException(403, "La contraseña actual no es correcta")
+        try:
+            access.store.set_password(who["login"], str(body.get("new") or ""))
+        except access.AccessError as e:
+            raise HTTPException(400, str(e)) from e
+        security.audit(who, "-", "access/own-password", {}, 200)
+        return {"ok": True}
+
+    # ------------------------------------------------------------ GitHub
+    @app.get("/api/auth/github")
+    def github_start(request: Request):
+        if not access.github_enabled():
+            raise HTTPException(404, "El acceso con GitHub no está configurado")
+        state = secrets.token_urlsafe(24)
+        url = ("https://github.com/login/oauth/authorize?" + urlencode({
+            "client_id": os.environ["GITHUB_CLIENT_ID"], "state": state, "allow_signup": "false",
+            "redirect_uri": f"{public_url(request)}/api/auth/github/callback"}))
+        resp = RedirectResponse(url, status_code=302)
+        # Lax: tiene que llegar en la vuelta desde github.com (navegación entre sitios)
+        resp.set_cookie("hm_oauth", state, max_age=600, httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https", path="/api/auth/github")
+        return resp
+
+    @app.get("/api/auth/github/callback")
+    async def github_callback(request: Request, code: str = "", state: str = ""):
+        def fail(msg: str):
+            security.audit({"login": "?", "method": "github"}, "-", "login", {"ip": client_ip(request)}, 401, msg)
+            r = RedirectResponse("/?login_error=" + quote(msg), status_code=302)
+            r.delete_cookie("hm_oauth", path="/api/auth/github")
+            return r
+        expected = request.cookies.get("hm_oauth")
+        if not access.github_enabled() or not code or not expected or not hmac.compare_digest(state, expected):
+            return fail("El inicio de sesión con GitHub caducó o no es válido. Inténtalo de nuevo.")
+        try:
+            async with httpx.AsyncClient(timeout=10) as c:
+                t = await c.post("https://github.com/login/oauth/access_token", headers={"Accept": "application/json"},
+                                 data={"client_id": os.environ["GITHUB_CLIENT_ID"],
+                                       "client_secret": os.environ["GITHUB_CLIENT_SECRET"], "code": code,
+                                       "redirect_uri": f"{public_url(request)}/api/auth/github/callback"})
+                token = t.json().get("access_token")
+                if not token:
+                    return fail("GitHub no aceptó el inicio de sesión.")
+                u = (await c.get("https://api.github.com/user", headers={
+                    "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})).json()
+        except (httpx.HTTPError, ValueError):
+            return fail("No se pudo contactar con GitHub.")
+        login_ = str(u.get("login") or "").lower()
+        if not login_ or not access.github_account(login_, int(u.get("id") or 0)):
+            return fail(f"La cuenta de GitHub «{login_ or '?'}» no tiene acceso a este panel.")
+        resp = RedirectResponse("/", status_code=302)
+        resp.delete_cookie("hm_oauth", path="/api/auth/github")
+        start_session(resp, request, "github", login_)
+        security.audit({"login": login_, "method": "github"}, "-", "login", {"ip": client_ip(request)}, 200)
+        return resp
+
+    # ------------------------------------------------- gestión de accesos
+    def not_self(who: dict, kind: str, name: str, what: str) -> None:
+        """Nadie puede quitarse a sí mismo el acceso de administrador (evita quedarse fuera)."""
+        if who["method"] == kind and (who["login"] or "").lower() == name.lower():
+            raise HTTPException(400, f"No puedes {what} tu propia cuenta. Pídeselo a otro administrador.")
+
+    def access_call(who: dict, action: str, params: dict, fn):
+        try:
+            out = fn()
+        except access.AccessError as e:
+            security.audit(who, "-", action, params, 400, str(e))
+            raise HTTPException(400, str(e)) from e
+        security.audit(who, "-", action, params, 200)
+        return out or {"ok": True}
+
+    @app.get("/api/access")
+    def access_list(request: Request, who: dict = Depends(security.need("users"))):
+        users = [{"name": p[0], "gecos": p[4].split(",")[0]} for p in access._read("/etc/passwd")
+                 if len(p) >= 7 and p[2].isdigit() and 1000 <= int(p[2]) < 60000]
+        groups = [g[0] for g in access._read("/etc/group") if len(g) >= 3 and g[2].isdigit() and int(g[2]) >= 100]
+        accounts = [{k: v for k, v in a.items() if k != "hash"} for a in access.store.accounts()]
+        return {"accounts": accounts, "sessions": access.list_sessions(), "roles": list(access.ROLES),
+                "view": access.VIEW, "manage": access.MANAGE, "nodes": ["local", *remotes],
+                "linux_users": users, "linux_groups": groups, "github": access.github_enabled(),
+                "github_callback": f"{public_url(request)}/api/auth/github/callback",
+                "me": {"kind": who["method"], "name": who["login"]}}
+
+    @app.post("/api/access/account")
+    def access_upsert(body: dict, who: dict = Depends(security.need("users"))):
+        params = {k: v for k, v in body.items() if k != "password"} | ({"password": "***"} if body.get("password") else {})
+        try:
+            p = access.perms_from(access.clean_perms(body.get("perms") or {}))
+        except access.AccessError as e:
+            raise HTTPException(400, str(e)) from e
+        if who["perms"].is_admin and not (p and p.is_admin):
+            not_self(who, str(body.get("kind")), str(body.get("name") or ""), "quitar permisos de administrador a")
+        return access_call(who, "access/account", params, lambda: {"ok": True, "account": {
+            k: v for k, v in access.store.upsert(str(body.get("kind")), str(body.get("name") or ""), body.get("perms") or {},
+                                                 body.get("password") or None, body.get("display")).items() if k != "hash"}})
+
+    @app.post("/api/access/password")
+    def access_password(body: dict, who: dict = Depends(security.need("users"))):
+        name = str(body.get("name") or "")
+        def run():
+            access.store.set_password(name, str(body.get("password") or ""))
+            access.revoke_sessions(kind="local", user=name.lower())
+        return access_call(who, "access/password", {"name": name}, run)
+
+    @app.post("/api/access/disable")
+    def access_disable(body: dict, who: dict = Depends(security.need("users"))):
+        kind, name, off = str(body.get("kind")), str(body.get("name") or "").lower(), bool(body.get("disabled"))
+        if off:
+            not_self(who, kind, name, "desactivar")
+        def run():
+            access.store.set_disabled(kind, name, off)
+            if off:
+                access.revoke_sessions(kind=kind, user=name)
+        return access_call(who, "access/disable", {"kind": kind, "name": name, "disabled": off}, run)
+
+    @app.post("/api/access/delete")
+    def access_delete(body: dict, who: dict = Depends(security.need("users"))):
+        kind, name = str(body.get("kind")), str(body.get("name") or "").lower()
+        not_self(who, kind, name, "borrar")
+        def run():
+            access.store.delete(kind, name)
+            access.revoke_sessions(kind=kind, user=name)
+        return access_call(who, "access/delete", {"kind": kind, "name": name}, run)
+
+    @app.post("/api/access/revoke")
+    def access_revoke(body: dict, who: dict = Depends(security.need("users"))):
+        sid = str(body.get("id") or "")
+        return access_call(who, "access/revoke", {"id": sid}, lambda: {"ok": True, "revoked": access.revoke_sessions(sid=sid)})
 
     @app.get("/api/audit")
     def audit_log(limit: int = 300, who: dict = Depends(security.need("audit"))):
@@ -269,7 +416,7 @@ if MODE == "hub":
 
     @app.post("/api/reload")
     def reload_nodes(who: dict = Depends(security.need("audit"))):
-        if who["perms"].role != "admin":
+        if not who["perms"].is_admin:
             raise HTTPException(403, "Solo administradores")
         load_nodes()
         return {"nodes": list(remotes)}

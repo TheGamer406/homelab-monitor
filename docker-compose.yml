@@ -22,8 +22,9 @@ services:
       INTERVAL: 3
       AGENT_TOKEN: ${AGENT_TOKEN:-}
       PUBLIC_IP_LOOKUP: ${PUBLIC_IP_LOOKUP:-true}
-      ADMINS: ${ADMINS:-}          # logins de Tailscale con permiso de gestión (vacío = dueño del nodo)
-      AUTH: ${AUTH:-tailscale}     # "none" = todos admin (solo en redes de total confianza)
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}           # login con GitHub (opcional, ver README)
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}                       # p. ej. https://servidor.tailnet.ts.net:8443
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: utility
     volumes:
@@ -31,7 +32,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/run/tailscale:/var/run/tailscale
       - ./config:/config:ro
-      - ./data:/data                    # registro de auditoría
+      - ./data:/data                    # cuentas, sesiones y registro de auditoría
       - homelab-run:/run/homelab        # socket del ejecutor (si está activo)
     mem_limit: 256m
     logging:
