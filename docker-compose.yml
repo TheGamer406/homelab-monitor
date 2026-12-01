@@ -1,0 +1,32 @@
+# HUB: el dashboard. Escucha solo en 127.0.0.1 y se publica por HTTPS
+# únicamente dentro del tailnet con `tailscale serve` (ver scripts/tailscale-serve.sh).
+services:
+  monitor:
+    build: .
+    image: homelab-monitor:latest
+    container_name: homelab-monitor
+    restart: unless-stopped
+    network_mode: host   # ve las interfaces/IPs/puertos reales del host
+    pid: host            # ve los procesos del host
+    cgroup: host         # lee CPU/RAM de cada contenedor desde los cgroups
+    runtime: ${DOCKER_RUNTIME:-runc}   # pon DOCKER_RUNTIME=nvidia en .env si hay GPU NVIDIA
+    cap_add: [SYS_PTRACE]
+    security_opt: ["apparmor=unconfined"]  # AppArmor de docker bloquea leer /proc/<pid>/fd del host
+    environment:
+      MODE: hub
+      BIND: 127.0.0.1
+      PORT: ${MONITOR_PORT:-7070}
+      INTERVAL: 3
+      AGENT_TOKEN: ${AGENT_TOKEN:-}
+      PUBLIC_IP_LOOKUP: ${PUBLIC_IP_LOOKUP:-true}
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    volumes:
+      - /:/hostfs:ro,rslave
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/tailscale:/var/run/tailscale
+      - ./config:/config:ro
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }

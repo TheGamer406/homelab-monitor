@@ -1,0 +1,9 @@
+# Nodos remotos que el hub va a monitorear (además de este servidor).
+# En cada nodo corre docker-compose.agent.yml. Tras editar: docker restart homelab-monitor
+# (o POST /api/reload).
+nodes: []
+#  - name: raspberry
+#    url: http://100.x.y.z:7070        # IP de tailscale del nodo
+#    token: ...                         # opcional; si no, usa AGENT_TOKEN del hub
+#  - name: nas
+#    url: http://nas.<tu-tailnet>.ts.net:7070

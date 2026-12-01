@@ -1,0 +1,63 @@
+# Roadmap
+
+De monitor de un servidor a gestor de homelab open source. Cada fase deja algo usable y
+se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
+
+## Principios de diseño
+
+- **Monitor y ejecutor separados.** El monitor (hub/agente) solo lee. Los cambios los hace
+  un servicio aparte, el *ejecutor*, que no tiene red (solo un socket unix) y solo acepta
+  una lista cerrada de operaciones validadas. Nada de "ejecuta este comando".
+- **Opt-in.** El ejecutor es privilegiado, así que no arranca por defecto: se activa con
+  `docker compose --profile manage up -d`. Sin él, la plataforma es solo de lectura.
+- **Identidad de Tailscale.** Sin contraseñas propias: `tailscale serve` indica quién hace la
+  petición. Admins por configuración; por defecto, el dueño del nodo.
+- **Todo cambio queda registrado** (quién, qué, cuándo, en qué nodo, resultado).
+- **Multi-nodo desde el inicio.** Cada acción se dirige a un nodo; el hub la reenvía al agente
+  de ese nodo con su token.
+- **Barandillas.** El firewall nunca toca SSH ni Tailscale; systemd no deja parar servicios
+  críticos; el gestor de archivos solo ve las carpetas configuradas.
+
+## Fase 0 — Repositorio ✅
+- [x] git, licencia MIT, `.gitignore`, sin datos personales en el código
+- [x] Roadmap por fases
+- [x] Runtime de GPU configurable (`DOCKER_RUNTIME`) en vez de fijo
+
+## Fase 1 — Base de gestión (seguridad) ⏳
+- [ ] Servicio *ejecutor* (`MODE=executor`) en socket unix, sin red
+- [ ] Identidad por cabeceras de Tailscale, roles admin / lector, `/api/me`
+- [ ] Protección CSRF (cabecera propia obligatoria en peticiones que cambian algo)
+- [ ] Registro de auditoría persistente (`data/audit.jsonl`) y sección **Registro**
+- [ ] Proxy genérico hub → ejecutor local o agente remoto (con streaming)
+- [ ] UI: usuario y modo (lectura / gestión) visibles, diálogos de confirmación
+
+## Fase 2 — Contenedores ⏳
+- [ ] Iniciar / parar / reiniciar / pausar desde la ficha del contenedor
+- [ ] Logs (últimas N líneas, auto-refresco, filtro)
+
+## Fase 3 — Archivos ⏳
+- [ ] Explorador de carpetas permitidas (`FILE_ROOTS`)
+- [ ] Subir (arrastrar y soltar, con progreso), descargar, crear carpeta, renombrar, borrar
+- [ ] Protección contra salirse de las carpetas (rutas, symlinks); dueño heredado de la carpeta
+
+## Fase 4 — Servicios (systemd) ⏳
+- [ ] Lista de servicios con estado y filtro
+- [ ] Iniciar / parar / reiniciar / habilitar / deshabilitar, con lista de servicios protegidos
+- [ ] Logs de journald por servicio
+
+## Fase 5 — Firewall ⏳ (primera versión)
+- [ ] Estado de ufw y reglas
+- [ ] **Mapa de exposición**: por puerto, si está abierto a internet, a la LAN, solo Tailscale o local,
+      cruzando puertos en escucha + reglas ufw + puertos publicados por Docker
+- [ ] Aviso de puertos de Docker que se saltan ufw y cómo cerrarlos
+- [ ] Abrir puerto (a todos / solo Tailscale / desde una red) y borrar reglas, con barandillas
+
+## Fase 6 — Próximo ⏳
+- [ ] Firewall: reglas en la cadena `DOCKER-USER` (persistentes) para cerrar puertos de Docker sin tocar el compose
+- [ ] Contenedores: actualizar imagen / recrear stack de compose
+- [ ] Historial persistente (SQLite) para que no se pierda al reiniciar
+- [ ] Notificaciones (ntfy / Telegram / correo) cuando salta una alerta
+- [ ] Editor de texto para archivos de configuración pequeños
+- [ ] Tests de integración y CI en GitHub Actions
+- [ ] Interfaz en inglés (i18n) para la versión pública
+- [ ] Guía de instalación en un comando y capturas para el README

@@ -1,0 +1,31 @@
+# AGENTE: para otros nodos del homelab. Solo expone la API (sin UI) en la IP
+# de Tailscale del nodo, protegida con AGENT_TOKEN. El hub lo consulta.
+#   AGENT_TOKEN=... TS_IP=$(tailscale ip -4) docker compose -f docker-compose.agent.yml up -d --build
+services:
+  agent:
+    build: .
+    image: homelab-monitor:latest
+    container_name: homelab-monitor-agent
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    cgroup: host
+    cap_add: [SYS_PTRACE]
+    security_opt: ["apparmor=unconfined"]  # AppArmor de docker bloquea leer /proc/<pid>/fd del host
+    # runtime: nvidia   # descomenta si el nodo tiene GPU NVIDIA
+    environment:
+      MODE: agent
+      BIND: ${TS_IP:?pon TS_IP con la IP de tailscale del nodo (tailscale ip -4)}
+      PORT: ${MONITOR_PORT:-7070}
+      AGENT_TOKEN: ${AGENT_TOKEN:?define AGENT_TOKEN}
+      PUBLIC_IP_LOOKUP: ${PUBLIC_IP_LOOKUP:-true}
+      # NVIDIA_VISIBLE_DEVICES: all
+      # NVIDIA_DRIVER_CAPABILITIES: utility
+    volumes:
+      - /:/hostfs:ro,rslave
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/tailscale:/var/run/tailscale
+    mem_limit: 192m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }

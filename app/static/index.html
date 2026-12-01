@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homelab Monitor</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2311161d'/><path d='M5 20h5l3-9 4 13 3-7h7' fill='none' stroke='%2334d399' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <!-- Menú lateral -->
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#/">
+      <svg viewBox="0 0 32 32" width="22" height="22"><path d="M5 20h5l3-9 4 13 3-7h7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>homelab<b>monitor</b></span>
+    </a>
+
+    <button class="search-btn" id="searchBtn" type="button">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span>Buscar…</span><kbd>Ctrl K</kbd>
+    </button>
+
+    <div class="side-label" id="nodesLabel">Nodos</div>
+    <nav class="node-list" id="nodeList"></nav>
+
+    <div class="side-label">Secciones</div>
+    <nav class="menu" id="menu"></nav>
+
+    <div class="side-foot">
+      <button class="live" id="liveBtn" type="button" title="Pausar / reanudar actualización (P)">
+        <span id="pulse" class="pulse"></span>
+        <span id="liveTxt">En vivo</span>
+        <span class="mono dim" id="lastUpdate">—</span>
+      </button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <div class="main-col">
+    <header class="topbar">
+      <button class="icon-btn menu-toggle" id="menuToggle" type="button" aria-label="Menú">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="crumbs" id="crumbs"></div>
+      <div class="top-alerts" id="topAlerts"></div>
+    </header>
+    <main id="view"></main>
+  </div>
+</div>
+
+<!-- Panel de detalle -->
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div id="drawerTitle"></div>
+    <button class="icon-btn" id="drawerClose" type="button" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<!-- Buscador global -->
+<div class="palette-wrap" id="palette" hidden>
+  <div class="palette">
+    <div class="palette-input">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="paletteInput" type="text" placeholder="Contenedor, puerto, IP, proceso, sección…" autocomplete="off" spellcheck="false">
+      <kbd>Esc</kbd>
+    </div>
+    <div class="palette-list" id="paletteList"></div>
+    <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> moverse</span><span><kbd>Enter</kbd> abrir</span><span><kbd>1</kbd>–<kbd>0</kbd> ir a sección</span><span><kbd>P</kbd> pausar</span></div>
+  </div>
+</div>
+
+<div id="tooltip" class="tooltip"></div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
