@@ -268,3 +268,76 @@ def delete(t: Target):
     except OSError as e:
         bad(f"No se pudo borrar: {e.strerror}", 500)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ editor
+MAX_EDIT = 2 * 1024 * 1024  # el editor web no es para archivos enormes
+
+
+@router.get("/read")
+def read_file(path: str):
+    real, _ = resolve(path)
+    full = cpath(real)
+    if not os.path.isfile(full):
+        bad("No es un archivo", 404)
+    st = os.stat(full)
+    if st.st_size > MAX_EDIT:
+        bad(f"El archivo pesa {st.st_size // 1024} KB: el editor admite hasta {MAX_EDIT // 1024 // 1024} MB", 413)
+    try:
+        with open(full, "rb") as f:
+            raw = f.read()
+    except PermissionError:
+        bad("Sin permiso para leer este archivo", 403)
+    if b"\x00" in raw[:8192]:
+        bad("Parece un archivo binario: descárgalo en lugar de editarlo", 415)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        bad("El archivo no está en UTF-8: no se puede editar aquí sin estropearlo", 415)
+    return {"path": real, "content": text, "size": st.st_size, "mtime": st.st_mtime_ns,
+            "mode": stat.filemode(st.st_mode), "owner": _idmap("passwd").get(st.st_uid, str(st.st_uid)),
+            "crlf": "\r\n" in text}
+
+
+class Write(BaseModel):
+    path: str
+    content: str
+    mtime: int | None = None   # el que devolvió /read: si el archivo cambió desde entonces, no se pisa
+    create: bool = False
+
+
+@router.post("/write")
+def write_file(w: Write):
+    data = w.content.encode("utf-8")
+    if len(data) > MAX_EDIT:
+        bad("El contenido supera el máximo del editor", 413)
+    parent, _ = resolve(os.path.dirname(w.path.rstrip("/")) or "/")
+    target = os.path.join(parent, check_name(os.path.basename(w.path.rstrip("/"))))
+    real, _ = resolve(target)          # si es un enlace, se edita su destino (y debe estar dentro de las raíces)
+    full = cpath(real)
+    exists = os.path.exists(full)
+    if exists and not os.path.isfile(full):
+        bad("No es un archivo normal", 400)
+    if w.create and exists:
+        bad("Ya existe un archivo con ese nombre", 409)
+    if not w.create and not exists:
+        bad("El archivo ya no existe", 404)
+    if exists and w.mtime is not None and os.stat(full).st_mtime_ns != w.mtime:
+        bad("El archivo cambió en el disco desde que lo abriste. Recárgalo para no pisar esos cambios.", 409)
+    st = os.stat(full) if exists else os.stat(cpath(os.path.dirname(real)))
+    tmp = cpath(os.path.join(os.path.dirname(real), f".{os.path.basename(real)}.{os.getpid()}.edit"))
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        # mismos permisos y dueño que el original (o los de la carpeta, si es nuevo)
+        os.chmod(tmp, stat.S_IMODE(st.st_mode) if exists else 0o644)
+        os.chown(tmp, st.st_uid, st.st_gid)
+        os.replace(tmp, full)
+    except OSError as e:
+        bad(f"No se pudo guardar: {e.strerror}", 500)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return {"ok": True, "path": real, "size": len(data), "mtime": os.stat(full).st_mtime_ns}

@@ -387,6 +387,8 @@ if MODE == "hub":
                 params.update(json.loads(body or b"{}"))
             except ValueError:
                 pass
+            if "content" in params:  # el contenido de un archivo no va al registro, solo su tamaño
+                params["content"] = f"<{len(str(params['content']))} caracteres>"
             status, content, ctype = await proxy.call(request, path, remote, actor, body, extra=extra)
             detail = None
             if status >= 300:
