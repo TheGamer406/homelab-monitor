@@ -245,6 +245,8 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 
+const EXECUTOR_API = 2;  // versión de ejecutor que espera esta interfaz (ver executor/app.py)
+
 async function checkExecutor() {
   if (!anyManage()) { state.exec = null; return; }
   const id = state.nodeId;
@@ -252,7 +254,7 @@ async function checkExecutor() {
     const r = await fetch(`/api/nodes/${enc(id)}/x/ping`, { cache: "no-store" });
     const d = await r.json();
     if (id !== state.nodeId) return;
-    state.exec = r.ok ? { ok: true, ...d } : { ok: false, error: d.detail };
+    state.exec = r.ok ? { ok: true, ...d, outdated: (d.api || 1) < EXECUTOR_API } : { ok: false, error: d.detail };
   } catch (e) { state.exec = { ok: false, error: e.message }; }
   renderSidebar();
   if (LOADERS[state.sec] && !state.exec.ok) LOADERS[state.sec]();
@@ -296,7 +298,7 @@ function renderSidebar() {
   $("#menu").innerHTML = SECTIONS.filter((x) => sees(x.id)).map((x) => {
     const b = badges[x.id];
     return `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span>${b ? `<span class="badge ${b[1]}">${b[0]}</span>` : `<span class="key">${x.key}</span>`}</a>`;
-  }).join("") + (!MANAGE.some((x) => sees(x.id)) ? "" : `<div class="side-label">Gestión ${state.exec ? `<span class="badge ${state.exec.ok ? "" : "warn"}" title="${state.exec.ok ? "Ejecutor activo" : esc(state.exec.error || "")}">${state.exec.ok ? "activa" : "inactiva"}</span>` : ""}</div>` +
+  }).join("") + (!MANAGE.some((x) => sees(x.id)) ? "" : `<div class="side-label">Gestión ${state.exec ? `<span class="badge ${state.exec.ok && !state.exec.outdated ? "" : "warn"}" title="${!state.exec.ok ? esc(state.exec.error || "") : state.exec.outdated ? "El ejecutor está desactualizado: docker compose --profile manage up -d" : "Ejecutor activo"}">${!state.exec.ok ? "inactiva" : state.exec.outdated ? "actualizar" : "activa"}</span>` : ""}</div>` +
     MANAGE.filter((x) => sees(x.id)).map((x) => `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span></a>`).join(""));
   const me = state.me;
   const role = perms().role;

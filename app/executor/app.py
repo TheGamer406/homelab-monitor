@@ -49,9 +49,13 @@ async def log_actor(request: Request, call_next):
     return resp
 
 
+# Súbelo cuando el ejecutor gane operaciones nuevas: el panel avisa si el que corre es más viejo.
+API_VERSION = 2   # 2 = editor de archivos (files/read, files/write)
+
+
 @app.get("/x/ping")
 def ping():
-    return {"ok": True, "host": host.can_enter_host(), "modules": MODULES}
+    return {"ok": True, "host": host.can_enter_host(), "modules": MODULES, "api": API_VERSION}
 
 
 def bad(msg: str, code: int = 400):

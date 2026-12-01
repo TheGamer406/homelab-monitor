@@ -72,6 +72,11 @@ function manageBlocked(cap) {
       El ejecutor es un contenedor privilegiado que solo arranca si lo pides. En la carpeta del proyecto:<br>
       <code>docker compose --profile manage up -d --build</code></div></div>`;
   }
+  if (state.exec.outdated) {
+    return `<div class="notice warn">${icon("warn")}<div><b>El ejecutor está desactualizado.</b> El panel se actualizó pero el ejecutor sigue con la versión anterior,
+      así que algunas funciones (como el editor de archivos) no responden. En la carpeta del proyecto:<br>
+      <code>docker compose --profile manage up -d</code></div></div>`;
+  }
   return "";
 }
 const needsHost = () => state.exec?.ok && !state.exec.host
@@ -251,7 +256,7 @@ Object.assign(SHELLS, {
 });
 
 LOADERS.files = async () => {
-  const blocked = manageBlocked("files");
+  const blocked = state.exec?.outdated ? "" : manageBlocked("files");
   if (blocked) { $("#fsBody").innerHTML = blocked; return; }
   let path = parseHash().ref;
   try {
@@ -285,7 +290,7 @@ function renderFiles() {
     <label class="btn primary" style="cursor:pointer">${icon("upload")} Subir<input type="file" id="fsUpload" multiple hidden></label>`;
   const q = files.filter.toLowerCase();
   const items = d.entries.filter((e) => !q || e.name.toLowerCase().includes(q));
-  $("#fsBody").innerHTML = `
+  $("#fsBody").innerHTML = `${state.exec?.outdated ? manageBlocked("files") : ""}
     <div class="toolbar">
       ${files.roots.length > 1 ? seg("fsRoot", files.roots.map((r) => [r, esc(r)]), d.root) : ""}
       <div class="crumbs-path">${crumbs.join("")}</div>
@@ -1137,6 +1142,7 @@ async function openEditor(path, { create = false } = {}) {
     await loadEditorBundle();
     if (!create) meta = await apiX(`files/read?path=${enc(path)}`, { nodeId: node });
   } catch (e) {
+    if (e.message === "Not Found") e.message = "El ejecutor está desactualizado y no tiene el editor. Actualízalo con: docker compose --profile manage up -d";
     const dl = !create && /binario|UTF-8|admite hasta/.test(e.message);
     if (dl && await dialog({ title: "No se puede editar", body: `<p>${esc(e.message)}</p>`, ok: "Descargar" })) downloadFile(path, node);
     else if (!dl) toast(`✗ ${e.message}`, true);
