@@ -58,6 +58,7 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [ ] Historial persistente (SQLite) para que no se pierda al reiniciar
 - [ ] Notificaciones (ntfy / Telegram / correo) cuando salta una alerta
 - [ ] Editor de texto para archivos de configuración pequeños
-- [ ] Tests de integración y CI en GitHub Actions
+- [x] CI en GitHub Actions (tests + sintaxis)
+- [ ] Tests de integración (API completa con ejecutor de prueba)
 - [ ] Interfaz en inglés (i18n) para la versión pública
 - [ ] Guía de instalación en un comando y capturas para el README

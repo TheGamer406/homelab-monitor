@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir imagen
+        run: docker build -t homelab-monitor:ci .
+      - name: Tests del ejecutor
+        run: docker run --rm -v "$PWD/tests:/tests:ro" homelab-monitor:ci python -m unittest discover -s /tests -v
+      - name: Sintaxis del frontend
+        run: for f in app/static/*.js; do node --check "$f"; done
