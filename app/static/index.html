@@ -6,6 +6,7 @@
 <title>Homelab Monitor</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2311161d'/><path d='M5 20h5l3-9 4 13 3-7h7' fill='none' stroke='%2334d399' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="stylesheet" href="/static/style.css">
+<meta name="editor-src" content="/static/vendor/editor.js">
 </head>
 <body>
 <div class="app">
@@ -94,6 +95,22 @@
       <button class="btn primary login-submit" id="loginBtn" type="submit">Entrar</button>
     </form>
   </div>
+</div>
+
+<!-- Editor de archivos (CodeMirror + modo Vim; el bundle se carga al abrirlo) -->
+<div class="editor-wrap" id="editor" hidden>
+  <div class="editor-head">
+    <div class="editor-title"><span class="dot idle" id="edDirty" title="Sin cambios"></span><span id="edPath" class="mono"></span></div>
+    <div class="btn-row">
+      <select class="input" id="edLang" title="Resaltado de sintaxis" style="width:auto;padding:4px 8px"></select>
+      <button class="btn sm" id="edVim" type="button" title="Modo Vim (:w guarda, :q cierra)">Vim</button>
+      <button class="btn sm" id="edWrap" type="button" title="Ajustar líneas largas">Ajuste</button>
+      <button class="btn sm primary" id="edSave" type="button">Guardar</button>
+      <button class="btn sm ghost icon-only" id="edClose" type="button" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+  </div>
+  <div class="editor-body" id="edBody"></div>
+  <div class="editor-foot"><span id="edInfo"></span><span id="edHint" class="dim"></span></div>
 </div>
 
 <!-- Diálogo de confirmación / entrada -->

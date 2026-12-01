@@ -515,7 +515,7 @@ if MODE == "hub":
     def index():
         # versiona los assets con su fecha de modificación para forzar recarga tras actualizar
         html = (STATIC / "index.html").read_text()
-        for name in ("app.js", "manage.js", "style.css"):
+        for name in ("app.js", "manage.js", "style.css", "vendor/editor.js"):
             v = int((STATIC / name).stat().st_mtime)
             html = html.replace(f"/static/{name}\"", f"/static/{name}?v={v}\"")
         return HTMLResponse(html)

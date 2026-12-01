@@ -10,6 +10,8 @@ login obligatorio por GitHub, cuenta propia o usuario del servidor.
 - **Gestión** (opcional): iniciar/parar/reiniciar contenedores y ver sus logs, **gestor de
   archivos** con subida por arrastre, **servicios systemd** y **firewall** (ufw) con un mapa de
   qué está expuesto a internet.
+- **Editor de archivos** en el navegador (CodeMirror con **modo Vim**: `:w`, `:q`, `:wq`…) para tu
+  `.env`, configs de compose, nginx, YAML… sin abrir una terminal.
 - **Correo con Resend**: tus envíos y dominios, y las alertas del servidor por correo.
 - **Varios nodos**: un hub con la interfaz y un agente ligero en cada máquina.
 - Buscador global (`Ctrl K`): encuentra cualquier contenedor, puerto, IP o proceso.
@@ -85,6 +87,24 @@ contraseñas del panel con scrypt y de Linux contra `/etc/shadow`; 5 intentos po
 cada 10 minutos; sesiones de 24 h sin uso (7 días como máximo), guardadas como hash y revocables desde
 **Usuarios**; siempre debe quedar un administrador, y nadie puede quitarse a sí mismo el acceso de admin.
 Todo queda en el **Registro**.
+
+## Editor de archivos
+
+En **Archivos**, haz clic en cualquier archivo de texto (hasta 2 MB) para abrirlo en el editor:
+
+- Modo **Vim** activable (`i`, `Esc`, `:w`, `:q`, `:wq`, `dd`, `yy`, `/buscar`, macros…) o edición normal con `Ctrl+S`.
+- Resaltado para `.env`, YAML, JSON, Python, JS/TS, Dockerfile, nginx, shell, TOML, SQL, Markdown…
+- Guardado atómico que **conserva permisos y dueño** del archivo.
+- Si el archivo cambió en el disco mientras lo editabas, te avisa en lugar de pisar esos cambios.
+- Avisa antes de cerrar con cambios sin guardar. No abre binarios ni archivos que no sean UTF-8.
+- Cada guardado queda en el **Registro** (la ruta y el tamaño, nunca el contenido).
+
+¿Por qué no un `nvim` real? Necesitaría una terminal web y, como el ejecutor corre como root, sería una
+terminal root en el navegador sin forma de limitar qué archivos toca. El editor web da lo mismo para
+editar configuración sin ese riesgo.
+
+El editor se empaqueta desde `editor/` (CodeMirror 6 + [@replit/codemirror-vim](https://github.com/replit/codemirror-vim))
+en `app/static/vendor/editor.js`; para regenerarlo: `cd editor && npm ci && npm run build`.
 
 ## Correo con Resend
 

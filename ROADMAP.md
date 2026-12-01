@@ -75,14 +75,21 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Alertas del servidor por correo: niveles, resueltas, nodo caído, agrupadas, sin repetir (cooldown)
 - [x] Clave solo en `.env`; permiso propio `mail`; todo en el Registro
 
-## Fase 9 — Próximo ⏳
+## Fase 9 — Editor de archivos ✅
+- [x] Editor en el navegador (CodeMirror 6) con modo Vim (`:w`, `:q`, `:wq`) o normal (`Ctrl+S`)
+- [x] Resaltado por tipo de archivo; ajuste de línea; preferencias recordadas
+- [x] Guardado atómico conservando permisos y dueño; conflicto detectado por hash del contenido
+- [x] Crear archivos nuevos; rechaza binarios y no-UTF-8; máx. 2 MB
+- [x] Bundle local (sin CDN) que solo se carga al abrir el editor
+
+## Fase 10 — Próximo ⏳
+- [ ] Terminal web opcional (como usuario no root, con nvim) para quien la quiera
 - [ ] Segundo factor (TOTP) para cuentas del panel y usuarios de Linux
 - [ ] Firewall: reglas en la cadena `DOCKER-USER` (persistentes) para cerrar puertos de Docker sin tocar el compose
 - [ ] Contenedores: actualizar imagen / recrear stack de compose
 - [ ] Historial persistente (SQLite) para que no se pierda al reiniciar
 - [ ] Más canales de notificación (ntfy / Telegram)
 - [ ] Recibir eventos de Resend por webhook (rebotes en tiempo real)
-- [ ] Editor de texto para archivos de configuración pequeños
 - [x] CI en GitHub Actions (tests + sintaxis)
 - [ ] Tests de integración (API completa con ejecutor de prueba)
 - [ ] Interfaz en inglés (i18n) para la versión pública

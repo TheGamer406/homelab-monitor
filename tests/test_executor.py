@@ -48,6 +48,24 @@ class FilesTest(unittest.TestCase):
                 files_ops.check_name(bad)
         self.assertEqual(files_ops.check_name(" foto.jpg "), "foto.jpg")
 
+    def test_editor(self):
+        with open(f"{TMP}/data/docs/conf.env", "w") as f:
+            f.write("A=1\n")
+        os.chmod(f"{TMP}/data/docs/conf.env", 0o640)
+        r = files_ops.read_file("/data/docs/conf.env")
+        w = files_ops.write_file(files_ops.Write(path="/data/docs/conf.env", content="A=2\n", version=r["version"]))
+        self.assertEqual(open(f"{TMP}/data/docs/conf.env").read(), "A=2\n")
+        self.assertEqual(os.stat(f"{TMP}/data/docs/conf.env").st_mode & 0o777, 0o640)   # conserva permisos
+        with self.assertRaises(HTTPException):                     # versión vieja -> conflicto (aunque sea en el mismo ms)
+            files_ops.write_file(files_ops.Write(path="/data/docs/conf.env", content="A=3\n", version=r["version"]))
+        files_ops.write_file(files_ops.Write(path="/data/docs/conf.env", content="A=4\n", version=w["version"]))
+        with self.assertRaises(HTTPException):                     # no se escribe fuera de las raíces
+            files_ops.write_file(files_ops.Write(path="/data/fuera/x", content="x", create=True))
+        with open(f"{TMP}/data/docs/bin", "wb") as f:
+            f.write(b"\x00\x01binario")
+        with self.assertRaises(HTTPException):                     # binarios no
+            files_ops.read_file("/data/docs/bin")
+
     def test_no_borra_raiz(self):
         with self.assertRaises(HTTPException):
             files_ops.delete(files_ops.Target(path="/data"))

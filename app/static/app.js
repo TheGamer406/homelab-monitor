@@ -1148,7 +1148,8 @@ $("#liveBtn").onclick = togglePause;
 document.addEventListener("visibilitychange", () => { if (!document.hidden && state.nodeId) refreshNode(); });
 
 document.addEventListener("keydown", (e) => {
-  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (!$("#editor")?.hidden) return;  // el editor maneja su propio teclado (Vim, Ctrl+S…)
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#palette").hidden ? openPalette() : closePalette(); return; }
   if (e.key === "Escape") {
     if (!$("#palette").hidden) closePalette();

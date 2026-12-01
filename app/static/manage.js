@@ -280,6 +280,7 @@ function renderFiles() {
     .concat(rel.map((p) => { acc += "/" + p; return `<span class="sep">/</span><a href="${filesHref(acc)}">${esc(p)}</a>`; }));
   $("#fsSum").innerHTML = `${d.entries.length} elementos · ${fmtBytes(d.free)} libres de ${fmtBytes(d.total)}`;
   $("#fsActions").innerHTML = `
+    <button class="btn" id="fsNewFile">${icon("file")} Archivo</button>
     <button class="btn" id="fsMkdir">${icon("plus")} Carpeta</button>
     <label class="btn primary" style="cursor:pointer">${icon("upload")} Subir<input type="file" id="fsUpload" multiple hidden></label>`;
   const q = files.filter.toLowerCase();
@@ -304,8 +305,9 @@ function renderFiles() {
           <td class="dim hide-sm">${esc(e.owner || "")}${e.group && e.group !== e.owner ? `:${esc(e.group)}` : ""}</td>
           <td class="mono dim hide-sm" style="font-size:12px">${esc(e.mode || "")}</td>
           <td><div class="row-actions">
+            ${!isDir && e.size != null && e.size <= 2 * 1024 * 1024 ? `<button class="btn sm ghost icon-only" title="Editar" data-fs-edit="${esc(p)}">${icon("edit")}</button>` : ""}
             ${!isDir ? `<a class="btn sm ghost icon-only" title="Descargar" href="/api/nodes/${enc(state.nodeId)}/x/files/download?path=${enc(p)}" download>${icon("download")}</a>` : ""}
-            <button class="btn sm ghost icon-only" title="Renombrar" data-fs-rename="${esc(p)}">${icon("edit")}</button>
+            <button class="btn sm ghost" title="Renombrar" data-fs-rename="${esc(p)}">Renombrar</button>
             <button class="btn sm ghost icon-only" title="Borrar" data-fs-del="${esc(p)}" data-fs-isdir="${isDir ? 1 : 0}">${icon("trash")}</button>
           </div></td></tr>`;
       }).join("") || `<tr><td colspan="6" class="empty">${q ? "Nada coincide con el filtro" : "Carpeta vacía. Arrastra archivos aquí para subirlos."}</td></tr>`}
@@ -319,13 +321,18 @@ function bindFiles() {
   $("#fsFilter").oninput = (e) => { files.filter = e.target.value; const pos = e.target.selectionStart; renderFiles(); const f = $("#fsFilter"); f.focus(); f.setSelectionRange(pos, pos); };
   if ($("#fsRoot")) $("#fsRoot").onclick = (e) => { const b = e.target.closest("button"); if (b) location.hash = filesHref(b.dataset.v); };
   $("#fsUpload").onchange = (e) => { uploadFiles([...e.target.files], d.path); e.target.value = ""; };
+  $("#fsNewFile").onclick = async () => {
+    const name = await dialog({ title: "Nuevo archivo", body: `<p>Dentro de <code>${esc(d.path)}</code></p>`, ok: "Crear y editar", input: { placeholder: "nombre.txt" } });
+    if (name) openEditor((d.path === "/" ? "" : d.path) + "/" + name, { create: true });
+  };
   $("#fsMkdir").onclick = async () => {
     const name = await dialog({ title: "Nueva carpeta", body: `<p>Dentro de <code>${esc(d.path)}</code></p>`, ok: "Crear", input: { placeholder: "nombre" } });
     if (name && await act(`Carpeta «${name}» creada`, () => apiX("files/mkdir", { method: "POST", body: { path: d.path, name } }))) LOADERS.files();
   };
   const tbody = $("#fsDrop tbody");
   tbody.onclick = async (e) => {
-    const ren = e.target.closest("[data-fs-rename]"), del = e.target.closest("[data-fs-del]");
+    const ren = e.target.closest("[data-fs-rename]"), del = e.target.closest("[data-fs-del]"), edt = e.target.closest("[data-fs-edit]");
+    if (edt) { openEditor(edt.dataset.fsEdit); return; }
     if (e.target.closest("a")) return;
     if (ren) {
       const p = ren.dataset.fsRename, old = p.split("/").pop();
@@ -343,9 +350,9 @@ function bindFiles() {
     const row = e.target.closest("tr");
     if (row?.dataset.fsDir) { files.filter = ""; location.hash = filesHref(row.dataset.fsDir); }
     else if (row?.dataset.fsFile) {
-      const a = document.createElement("a");
-      a.href = `/api/nodes/${enc(state.nodeId)}/x/files/download?path=${enc(row.dataset.fsFile)}`;
-      a.download = ""; a.click();
+      const entry = d.entries.find((x) => (d.path === "/" ? "" : d.path) + "/" + x.name === row.dataset.fsFile);
+      if (entry && entry.size != null && entry.size <= 2 * 1024 * 1024) openEditor(row.dataset.fsFile);
+      else downloadFile(row.dataset.fsFile);
     }
   };
   const drop = $("#fsDrop");
@@ -1091,3 +1098,133 @@ openDrawer = (type, key) => {
   _openDrawer(type, key);
   if ((type === "email" || type === "domain") && state.drawer) state.drawer.frozen = true;
 };
+
+// ------------------------------------------------------------ editor de archivos
+const edPrefs = Object.assign({ vim: true, wrap: false }, JSON.parse(localStorage.getItem("hm-editor") || "{}"));
+const ed = { cm: null, path: null, version: null, dirty: false, node: null, create: false, saving: false };
+let edBundle = null;
+
+function loadEditorBundle() {
+  if (window.HMEditor) return Promise.resolve();
+  if (!edBundle) {
+    edBundle = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = document.querySelector('meta[name="editor-src"]').content;
+      s.onload = resolve;
+      s.onerror = () => { edBundle = null; reject(new Error("No se pudo cargar el editor")); };
+      document.head.appendChild(s);
+    });
+  }
+  return edBundle;
+}
+
+function edSetDirty(d) {
+  ed.dirty = d;
+  $("#edDirty").className = "dot " + (d ? "warn" : "idle");
+  $("#edDirty").title = d ? "Cambios sin guardar" : "Sin cambios";
+}
+
+function edInfo(extra = "") {
+  const lang = ed.cm?.language || "text";
+  $("#edInfo").textContent = [ed.create ? "archivo nuevo" : `${ed.meta?.mode || ""} ${ed.meta?.owner || ""}`.trim(), lang, extra].filter(Boolean).join(" · ");
+  $("#edHint").textContent = edPrefs.vim ? "Vim: i insertar · Esc normal · :w guardar · :q salir · :wq ambos" : "Ctrl+S guardar · Esc no cierra (usa ✕)";
+}
+
+async function openEditor(path, { create = false } = {}) {
+  const node = state.nodeId;
+  let meta = { content: "", version: null };
+  try {
+    await loadEditorBundle();
+    if (!create) meta = await apiX(`files/read?path=${enc(path)}`, { nodeId: node });
+  } catch (e) {
+    const dl = !create && /binario|UTF-8|admite hasta/.test(e.message);
+    if (dl && await dialog({ title: "No se puede editar", body: `<p>${esc(e.message)}</p>`, ok: "Descargar" })) downloadFile(path, node);
+    else if (!dl) toast(`✗ ${e.message}`, true);
+    return;
+  }
+  Object.assign(ed, { path, node, create, version: meta.version, meta, saving: false });
+  $("#editor").hidden = false;
+  $("#edPath").textContent = `${state.nodes.length > 1 ? `[${state.nodes.find((n) => n.id === node)?.name || node}] ` : ""}${path}`;
+  $("#edBody").innerHTML = "";
+  ed.cm = window.HMEditor.create($("#edBody"), {
+    doc: meta.content, filename: path, vim: edPrefs.vim, wrap: edPrefs.wrap,
+    onChange: () => !ed.dirty && edSetDirty(true),
+    onSave: () => editorSave(),
+    onQuit: (saved) => closeEditor(saved),
+  });
+  $("#edLang").innerHTML = window.HMEditor.languages.map((l) => `<option ${l === ed.cm.language ? "selected" : ""}>${l}</option>`).join("");
+  $("#edVim").classList.toggle("on", edPrefs.vim);
+  $("#edWrap").classList.toggle("on", edPrefs.wrap);
+  edSetDirty(create);
+  edInfo(meta.crlf ? "finales de línea CRLF" : "");
+  ed.cm.focus();
+}
+
+async function editorSave(force = false) {
+  if (!ed.cm || ed.saving) return false;
+  ed.saving = true;
+  $("#edSave").disabled = true;
+  try {
+    const r = await apiX("files/write", { method: "POST", nodeId: ed.node,
+      body: { path: ed.path, content: ed.cm.getValue(), version: force || ed.create ? null : ed.version, create: ed.create } });
+    ed.version = r.version;
+    ed.create = false;
+    edSetDirty(false);
+    edInfo(`guardado ${new Date().toLocaleTimeString()}`);
+    toast(`✓ Guardado ${ed.path.split("/").pop()}`);
+    return true;
+  } catch (e) {
+    if (/cambió en el disco/.test(e.message)) {
+      ed.saving = false;
+      const ok = await dialog({ title: "El archivo cambió en el disco", danger: true, ok: "Sobrescribir con mi versión",
+        body: `<p>Alguien (u otro programa) modificó <code>${esc(ed.path)}</code> desde que lo abriste.</p><p>Si sobrescribes, se pierden esos cambios. Si prefieres verlos, cancela, copia lo tuyo y vuelve a abrir el archivo.</p>` });
+      return ok ? editorSave(true) : false;
+    }
+    toast(`✗ No se guardó: ${e.message}`, true);
+    return false;
+  } finally {
+    ed.saving = false;
+    $("#edSave").disabled = false;
+    ed.cm?.focus();
+  }
+}
+
+async function closeEditor(justSaved = false) {
+  if (!ed.cm) return;
+  if (ed.dirty && !justSaved && !(await dialog({ title: "¿Cerrar sin guardar?", body: "<p>Perderás los cambios que no has guardado.</p>", ok: "Cerrar sin guardar", danger: true }))) {
+    ed.cm.focus();
+    return;
+  }
+  ed.cm.destroy();
+  ed.cm = null;
+  $("#editor").hidden = true;
+  edSetDirty(false);
+  if (state.sec === "files") LOADERS.files();
+}
+
+function downloadFile(path, node = state.nodeId) {
+  const a = document.createElement("a");
+  a.href = `/api/nodes/${enc(node)}/x/files/download?path=${enc(path)}`;
+  a.download = "";
+  a.click();
+}
+
+$("#edSave").onclick = () => editorSave();
+$("#edClose").onclick = () => closeEditor();
+$("#edVim").onclick = () => {
+  edPrefs.vim = !edPrefs.vim;
+  localStorage.setItem("hm-editor", JSON.stringify(edPrefs));
+  ed.cm?.setVim(edPrefs.vim);
+  $("#edVim").classList.toggle("on", edPrefs.vim);
+  edInfo();
+  ed.cm?.focus();
+};
+$("#edWrap").onclick = () => {
+  edPrefs.wrap = !edPrefs.wrap;
+  localStorage.setItem("hm-editor", JSON.stringify(edPrefs));
+  ed.cm?.setWrap(edPrefs.wrap);
+  $("#edWrap").classList.toggle("on", edPrefs.wrap);
+  ed.cm?.focus();
+};
+$("#edLang").onchange = (e) => { ed.cm?.setLanguage(e.target.value); edInfo(); ed.cm?.focus(); };
+window.addEventListener("beforeunload", (e) => { if (ed.dirty) { e.preventDefault(); e.returnValue = ""; } });

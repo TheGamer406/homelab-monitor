@@ -7,6 +7,7 @@ ruta final queda dentro de alguna raíz permitida.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import stat
@@ -294,7 +295,8 @@ def read_file(path: str):
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         bad("El archivo no está en UTF-8: no se puede editar aquí sin estropearlo", 415)
-    return {"path": real, "content": text, "size": st.st_size, "mtime": st.st_mtime_ns,
+    # "version" = hash del contenido: detecta cambios aunque ocurran en el mismo milisegundo
+    return {"path": real, "content": text, "size": st.st_size, "version": hashlib.sha256(raw).hexdigest(),
             "mode": stat.filemode(st.st_mode), "owner": _idmap("passwd").get(st.st_uid, str(st.st_uid)),
             "crlf": "\r\n" in text}
 
@@ -302,7 +304,7 @@ def read_file(path: str):
 class Write(BaseModel):
     path: str
     content: str
-    mtime: int | None = None   # el que devolvió /read: si el archivo cambió desde entonces, no se pisa
+    version: str | None = None   # la que devolvió /read: si el archivo cambió desde entonces, no se pisa
     create: bool = False
 
 
@@ -322,7 +324,7 @@ def write_file(w: Write):
         bad("Ya existe un archivo con ese nombre", 409)
     if not w.create and not exists:
         bad("El archivo ya no existe", 404)
-    if exists and w.mtime is not None and os.stat(full).st_mtime_ns != w.mtime:
+    if exists and w.version is not None and _file_hash(full) != w.version:
         bad("El archivo cambió en el disco desde que lo abriste. Recárgalo para no pisar esos cambios.", 409)
     st = os.stat(full) if exists else os.stat(cpath(os.path.dirname(real)))
     tmp = cpath(os.path.join(os.path.dirname(real), f".{os.path.basename(real)}.{os.getpid()}.edit"))
@@ -340,4 +342,12 @@ def write_file(w: Write):
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-    return {"ok": True, "path": real, "size": len(data), "mtime": os.stat(full).st_mtime_ns}
+    return {"ok": True, "path": real, "size": len(data), "version": hashlib.sha256(data).hexdigest()}
+
+
+def _file_hash(full: str) -> str:
+    h = hashlib.sha256()
+    with open(full, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
