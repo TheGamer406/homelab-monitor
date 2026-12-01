@@ -95,13 +95,22 @@ const SECTIONS = [
 SECTIONS.forEach((s, i) => (s.key = String((i + 1) % 10)));
 // Secciones de gestión (solo admins). manage.js añade sus páginas.
 const MANAGE = [
-  { id: "files", label: "Archivos", icon: "folder" },
-  { id: "services", label: "Servicios", icon: "cog" },
-  { id: "firewall", label: "Firewall", icon: "shield" },
-  { id: "audit", label: "Registro", icon: "list" },
+  { id: "files", label: "Archivos", icon: "folder", cap: "files" },
+  { id: "services", label: "Servicios", icon: "cog", cap: "services" },
+  { id: "firewall", label: "Firewall", icon: "shield", cap: "firewall" },
+  { id: "audit", label: "Registro", icon: "list", cap: "audit" },
 ];
 const secById = (id) => SECTIONS.find((s) => s.id === id) || MANAGE.find((s) => s.id === id);
-const isAdmin = () => state.me?.role === "admin";
+// permisos de la persona conectada (los aplica el servidor; aquí solo se adapta la interfaz)
+const perms = () => state.me?.perms || { role: "", view: [], manage: [] };
+const isAdmin = () => perms().role === "admin";
+const can = (cap) => perms().manage.includes(cap);
+const anyManage = () => perms().manage.some((c) => c !== "audit");
+const sees = (sec) => {
+  const m = MANAGE.find((x) => x.id === sec);
+  return m ? can(m.cap) : perms().view.includes(sec);
+};
+const ROLE_ES = { admin: "admin", operator: "operador", viewer: "lectura", personalizado: "a medida" };
 
 // ----------------------------------------------------------------- estado
 const saved = JSON.parse(localStorage.getItem("hm-prefs") || "{}");
@@ -138,8 +147,43 @@ const savePrefs = () => localStorage.setItem("hm-prefs", JSON.stringify({ range:
 
 async function api(path) {
   const r = await fetch(path, { cache: "no-store" });
+  if (r.status === 401) { showLogin(); throw new Error("401"); }
   if (!r.ok) throw new Error(`${r.status}`);
   return r.json();
+}
+
+// ------------------------------------------------------------------ login
+function showLogin(msg = "") {
+  const box = $("#login");
+  if (!box.hidden && !msg) return;
+  stopTimers();
+  box.hidden = false;
+  const enabled = state.me?.login_enabled !== false;
+  $("#loginMsg").textContent = msg;
+  $("#loginMsg").hidden = !msg;
+  $("#loginForm").hidden = !enabled;
+  $("#loginOff").hidden = enabled;
+  $("#loginCancel").hidden = !state.me?.perms;
+  if (state.me?.method === "tailscale" && state.me.login) $("#loginTs").textContent = `Tu cuenta de Tailscale (${state.me.login}) no tiene acceso a este panel.`;
+  setTimeout(() => $("#loginUser")?.focus(), 0);
+}
+async function doLogin(e) {
+  e.preventDefault();
+  const btn = $("#loginBtn");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json", "X-Homelab": "1" },
+      body: JSON.stringify({ username: $("#loginUser").value.trim(), password: $("#loginPass").value }) });
+    if (r.ok) { location.reload(); return; }
+    const d = await r.json().catch(() => ({}));
+    showLogin(d.detail || `Error ${r.status}`);
+    $("#loginPass").value = "";
+    $("#loginPass").focus();
+  } finally { btn.disabled = false; }
+}
+async function doLogout() {
+  await fetch("/api/logout", { method: "POST", headers: { "X-Homelab": "1" } });
+  location.reload();
 }
 
 function beat(ok) {
@@ -204,7 +248,7 @@ async function route() {
 window.addEventListener("hashchange", route);
 
 async function checkExecutor() {
-  if (!isAdmin()) { state.exec = null; return; }
+  if (!anyManage()) { state.exec = null; return; }
   const id = state.nodeId;
   try {
     const r = await fetch(`/api/nodes/${enc(id)}/x/ping`, { cache: "no-store" });
@@ -251,14 +295,17 @@ function renderSidebar() {
     const fullDisk = s.disks.some((d) => d.percent >= 90) ? "crit" : s.disks.some((d) => d.percent >= 80) ? "warn" : "";
     if (fullDisk) badges.storage = ["!", fullDisk];
   }
-  $("#menu").innerHTML = SECTIONS.map((x) => {
+  $("#menu").innerHTML = SECTIONS.filter((x) => sees(x.id)).map((x) => {
     const b = badges[x.id];
     return `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span>${b ? `<span class="badge ${b[1]}">${b[0]}</span>` : `<span class="key">${x.key}</span>`}</a>`;
-  }).join("") + (!isAdmin() ? "" : `<div class="side-label">Gestión ${state.exec ? `<span class="badge ${state.exec.ok ? "" : "warn"}" title="${state.exec.ok ? "Ejecutor activo" : esc(state.exec.error || "")}">${state.exec.ok ? "activa" : "inactiva"}</span>` : ""}</div>` +
-    MANAGE.map((x) => `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span></a>`).join(""));
+  }).join("") + (!MANAGE.some((x) => sees(x.id)) ? "" : `<div class="side-label">Gestión ${state.exec ? `<span class="badge ${state.exec.ok ? "" : "warn"}" title="${state.exec.ok ? "Ejecutor activo" : esc(state.exec.error || "")}">${state.exec.ok ? "activa" : "inactiva"}</span>` : ""}</div>` +
+    MANAGE.filter((x) => sees(x.id)).map((x) => `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span></a>`).join(""));
   const me = state.me;
-  $("#who").innerHTML = !me ? "" : `${icon("user")}<span class="lbl">${esc(me.name || me.login || "Invitado")}</span><span class="badge ${me.role === "admin" ? "ok" : ""}">${me.role === "admin" ? "admin" : "lectura"}</span>`;
-  $("#who").title = me?.login ? `${me.login}${me.role === "admin" ? "" : " · sin permiso de gestión"}` : "Sin identidad de Tailscale: solo lectura";
+  const role = perms().role;
+  $("#who").innerHTML = !me ? "" : `${icon("user")}<span class="lbl">${esc(me.name || me.login || "Invitado")}</span><span class="badge ${role === "admin" ? "ok" : ""}">${esc(ROLE_ES[role] || role || "—")}</span>`;
+  $("#who").title = `${me?.login || "sin identidad"} · ${me?.method === "system" ? "usuario del servidor" : me?.method === "tailscale" ? "vía Tailscale" : "anónimo"}`;
+  $("#authBtn").hidden = !me || (me.method !== "system" && !me.login_enabled);
+  $("#authBtn").textContent = me?.method === "system" ? "Cerrar sesión" : "Entrar con otro usuario";
 }
 
 function renderTop() {
@@ -371,6 +418,10 @@ function trackAlerts(s) {
 function renderShell() {
   renderSidebar();
   renderTop();
+  if (!sees(state.sec)) {
+    $("#view").innerHTML = `<div class="big-empty">${icon("shield")}<b>No tienes acceso a esta sección</b>Pide a un administrador que te dé permiso.</div>`;
+    return;
+  }
   const tpl = SHELLS[state.sec];
   $("#view").innerHTML = tpl ? tpl() : "";
   bindShell();
@@ -387,7 +438,7 @@ function update() {
   renderSidebar();
   renderTop();
   document.title = `${s.system.hostname} · ${secById(state.sec).label}`;
-  FILLS[state.sec]?.(s);
+  if (sees(state.sec)) FILLS[state.sec]?.(s);
   if (state.drawer) renderDrawer();
   if (state.pendingRef != null) {
     const ref = state.pendingRef;
@@ -457,8 +508,8 @@ const SHELLS = {
     <div class="grid-ov" style="margin-top:14px">
       <div class="card"><div class="card-title">Datos rápidos <span class="count">clic para copiar</span></div><div class="facts" id="o-facts"></div></div>
       <div class="stack">
-        <div class="card table-wrap"><div class="card-title pad">Contenedores con más uso <a class="link" href="${href("containers")}">Ver todos →</a></div><table class="tbl" id="o-cont"></table></div>
-        <div class="card table-wrap"><div class="card-title pad">Procesos con más CPU <a class="link" href="${href("processes")}">Ver todos →</a></div><table class="tbl" id="o-proc"></table></div>
+        ${sees("containers") ? `<div class="card table-wrap"><div class="card-title pad">Contenedores con más uso <a class="link" href="${href("containers")}">Ver todos →</a></div><table class="tbl" id="o-cont"></table></div>` : ""}
+        ${sees("processes") ? `<div class="card table-wrap"><div class="card-title pad">Procesos con más CPU <a class="link" href="${href("processes")}">Ver todos →</a></div><table class="tbl" id="o-proc"></table></div>` : ""}
       </div>
     </div>`,
 
@@ -600,7 +651,7 @@ const FILLS = {
 
     const m = s.memory, root = rootDisk(s), g = s.gpus[0], c = s.containers;
     const k = (sec, label, ic, val, unit, sub, level = "", spark = "") =>
-      `<a class="kpi ${level}" href="${href(sec)}"><div class="lbl"><span>${label}</span>${icon(ic)}</div><div class="val">${val}<small>${unit}</small></div><div class="sub">${sub}</div>${spark ? `<canvas class="spark" data-spark="${spark}"></canvas>` : ""}</a>`;
+      `<a class="kpi ${level}" ${sees(sec) ? `href="${href(sec)}"` : ""}><div class="lbl"><span>${label}</span>${icon(ic)}</div><div class="val">${val}<small>${unit}</small></div><div class="sub">${sub}</div>${spark ? `<canvas class="spark" data-spark="${spark}"></canvas>` : ""}</a>`;
     const rx = fmtBytes(s.network.rx).split(" ");
     $("#o-kpis").innerHTML = [
       k("hardware", "CPU", "hardware", s.cpu.percent.toFixed(0), "%", `${sy.cpu_threads} hilos${s.cpu.freq ? " · " + (s.cpu.freq / 1000).toFixed(2) + " GHz" : ""}`, lvl(s.cpu.percent, 75, 90), "cpu"),
@@ -626,13 +677,13 @@ const FILLS = {
     $("#o-facts").innerHTML = facts.map(([l, v]) => `<div class="fact"><span>${esc(l)}</span><span>${v}</span></div>`).join("");
 
     const topC = (c.items || []).filter((i) => i.state === "running").sort((a, b) => (b.cpu || 0) - (a.cpu || 0) || (b.mem || 0) - (a.mem || 0)).slice(0, 5);
-    $("#o-cont").innerHTML = `<tbody>${topC.map((i) => `<tr data-open="container:${esc(i.name)}">
+    if ($("#o-cont")) $("#o-cont").innerHTML = `<tbody>${topC.map((i) => `<tr data-open="container:${esc(i.name)}">
       <td><span class="state"><span class="dot ${containerDot(i)}"></span><span class="name">${esc(i.name)}</span></span></td>
       <td class="num"><div class="mini">${fmtPct(i.cpu, 1)}${bar(i.cpu, 50, 80)}</div></td>
       <td class="num">${fmtBytes(i.mem)}</td><td class="chev">${icon("chev").replace("<svg", '<svg width="14" height="14"')}</td></tr>`).join("") || `<tr><td class="empty">Sin contenedores activos</td></tr>`}</tbody>`;
 
     const topP = [...s.processes.top].sort((a, b) => b.cpu - a.cpu).slice(0, 5);
-    $("#o-proc").innerHTML = `<tbody>${topP.map((i) => `<tr data-open="process:${i.pid}">
+    if ($("#o-proc")) $("#o-proc").innerHTML = `<tbody>${topP.map((i) => `<tr data-open="process:${i.pid}">
       <td><span class="name">${esc(i.name)}</span> <span class="dim mono" style="font-size:11.5px">${i.pid}</span></td>
       <td class="num"><div class="mini">${fmtPct(i.cpu, 1)}${bar(i.cpu, 50, 80)}</div></td>
       <td class="num">${fmtBytes(i.rss)}</td><td class="chev">${icon("chev").replace("<svg", '<svg width="14" height="14"')}</td></tr>`).join("")}</tbody>`;
@@ -990,7 +1041,7 @@ function paletteItems() {
   const s = state.snap, items = [];
   const nid = state.nodeId || state.nodes[0]?.id || "local";
   const h = (sec, ref) => `#/n/${enc(nid)}/${sec}${ref != null ? "/" + enc(ref) : ""}`;
-  SECTIONS.forEach((x) => items.push({ g: "Secciones", icon: x.icon, label: x.label, hint: x.key, go: h(x.id) }));
+  SECTIONS.filter((x) => sees(x.id)).forEach((x) => items.push({ g: "Secciones", icon: x.icon, label: x.label, hint: x.key, go: h(x.id) }));
   if (state.nodes.length > 1) {
     items.push({ g: "Nodos", icon: "overview", label: "Vista general", go: "#/" });
     state.nodes.forEach((n) => items.push({ g: "Nodos", icon: "server", label: n.name, sub: n.summary?.ts_ip, go: `#/n/${enc(n.id)}/overview` }));
@@ -1256,6 +1307,10 @@ function sparkline(cv, vals, colorVar, fixedMax = null, axis = false) {
 window.addEventListener("resize", () => { drawCharts(); if (state.sec === "overview") update(); });
 // se arranca cuando todos los scripts (incluido manage.js) están cargados
 window.addEventListener("DOMContentLoaded", async () => {
+  $("#loginForm").onsubmit = doLogin;
+  $("#authBtn").onclick = () => (state.me?.method === "system" ? doLogout() : showLogin());
+  $("#loginCancel").onclick = () => { if (state.me?.perms) $("#login").hidden = true; };
   try { state.me = await api("/api/me"); } catch { state.me = null; }
+  if (!state.me?.perms) { showLogin(); return; }
   route();
 });

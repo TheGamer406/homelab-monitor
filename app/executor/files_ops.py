@@ -16,7 +16,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from .app import bad
+from .app import USER_ROOTS, bad
 from .host import HOST_ROOT
 
 router = APIRouter()
@@ -52,13 +52,23 @@ def host_realpath(p: str) -> str:
     return "/" + "/".join(resolved)
 
 
+def _inside(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
 def _roots() -> list[str]:
-    return [r for r in (host_realpath(x) for x in ROOTS) if os.path.isdir(HOST_ROOT + r)]
+    allowed = [r for r in (host_realpath(x) for x in ROOTS) if os.path.isdir(HOST_ROOT + r)]
+    user = USER_ROOTS.get()
+    if user is None:
+        return allowed
+    # la persona solo ve sus carpetas, y solo si caen dentro de las permitidas en este nodo
+    mine = [host_realpath(x) for x in user if x.startswith("/")]
+    return [r for r in mine if any(_inside(r, a) for a in allowed) and os.path.isdir(HOST_ROOT + r)]
 
 
 def _root_of(real: str) -> str | None:
     for r in _roots():
-        if real == r or real.startswith(r.rstrip("/") + "/"):
+        if _inside(real, r):
             return r
     return None
 

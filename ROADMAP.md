@@ -52,7 +52,15 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Aviso de puertos de Docker que se saltan ufw y cómo cerrarlos
 - [x] Abrir puerto (a todos / solo Tailscale / desde una red) y borrar reglas, con barandillas
 
-## Fase 6 — Próximo ⏳
+## Fase 6 — Usuarios y permisos ✅
+- [x] Login con usuario y contraseña del servidor (`/etc/shadow`, yescrypt), nunca `root`
+- [x] Permisos por usuario, grupo de Linux o cuenta de Tailscale: secciones, gestión, nodos y carpetas
+- [x] El servidor filtra los datos según permisos (no solo la interfaz)
+- [x] Sesiones con cookie HttpOnly/SameSite, caducidad, guardadas como hash
+- [x] Límite de intentos (por usuario y por IP) y logins en el registro
+- [x] Configuración local fuera de git (`config/*.yml`; solo se versionan los ejemplos)
+
+## Fase 7 — Próximo ⏳
 - [ ] Firewall: reglas en la cadena `DOCKER-USER` (persistentes) para cerrar puertos de Docker sin tocar el compose
 - [ ] Contenedores: actualizar imagen / recrear stack de compose
 - [ ] Historial persistente (SQLite) para que no se pierda al reiniciar

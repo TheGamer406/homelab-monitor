@@ -5,11 +5,9 @@ petición que viene de un usuario del tailnet (y descarta las que mande el clien
 El hub escucha solo en 127.0.0.1, así que esas cabeceras solo pueden venir de
 tailscale serve o de un proceso local del propio servidor.
 
-Roles:
-  admin  -> puede usar la gestión (acciones, archivos, firewall...)
-  viewer -> solo el monitor
-Admins = ADMINS (logins separados por coma) o, si no se define, el dueño de este nodo
-en Tailscale. AUTH=none desactiva todo esto (todos admin): solo para redes de confianza.
+Además se puede entrar con un usuario del servidor (ver access.py y config/access.yml).
+Admins por Tailscale = ADMINS (logins separados por coma) o, si no se define, el dueño de
+este nodo. AUTH=none desactiva todo esto (todos admin): solo para redes de confianza.
 """
 from __future__ import annotations
 
@@ -22,6 +20,8 @@ from pathlib import Path
 
 import httpx
 from fastapi import HTTPException, Request
+
+import access
 
 log = logging.getLogger("security")
 
@@ -61,22 +61,55 @@ def admins() -> set[str]:
 
 
 def identity(request: Request) -> dict:
+    """Quién hace la petición y con qué permisos (perms=None -> sin acceso)."""
     if AUTH == "none":
-        return {"login": "local", "name": "Administrador", "role": "admin"}
+        return {"login": "local", "name": "Administrador", "method": "none", "perms": access.ADMIN()}
+    # 1) sesión iniciada con un usuario del servidor
+    user = access.session_user(request.cookies.get(access.COOKIE))
+    if user:
+        p = access.user_perms(user)
+        if p:
+            u = access.system_user(user) or {}
+            return {"login": user, "name": u.get("gecos") or user, "method": "system", "perms": p}
+    # 2) identidad de Tailscale (la pone tailscale serve)
     login = (request.headers.get("tailscale-user-login") or "").strip()
-    name = (request.headers.get("tailscale-user-name") or "").strip()
-    role = "admin" if login and login.lower() in admins() else "viewer"
-    return {"login": login or None, "name": name or login or None, "role": role}
+    name = (request.headers.get("tailscale-user-name") or "").strip() or login
+    if login:
+        if login.lower() in admins():
+            return {"login": login, "name": name, "method": "tailscale", "perms": access.ADMIN()}
+        ts = {k.lower(): v for k, v in (access.config.get().get("tailscale") or {}).items()}
+        if login.lower() in ts:
+            p = access.perms_from(ts[login.lower()], login)
+            if p:
+                return {"login": login, "name": name, "method": "tailscale", "perms": p}
+    # 3) anónimo: lo que diga access.yml (por defecto, nada)
+    anon = access.config.get().get("anonymous", "none")
+    p = None if anon in (None, "none", False) else access.perms_from(anon, "anonymous")
+    return {"login": login or None, "name": name or None, "method": "anonymous", "perms": p}
 
 
-def require_admin(request: Request) -> dict:
-    who = identity(request)
-    if who["role"] != "admin":
-        raise HTTPException(403, "Necesitas ser administrador para esto")
-    # CSRF: un formulario de otra web no puede añadir cabeceras propias sin CORS (que no damos)
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(CSRF_HEADER) != "1":
-        raise HTTPException(403, "Falta la cabecera anti-CSRF")
-    return who
+def need(cap: str | None = None):
+    """Dependencia de FastAPI: exige acceso (y, si se indica, ese permiso de gestión)."""
+    def dep(request: Request) -> dict:
+        who = identity(request)
+        p = who["perms"]
+        if p is None:
+            raise HTTPException(401, "Inicia sesión para continuar")
+        if cap == "any-manage" and not p.manage:
+            raise HTTPException(403, "No tienes permisos de gestión")
+        if cap and cap != "any-manage" and cap not in p.manage:
+            raise HTTPException(403, f"No tienes permiso para esto ({cap})")
+        # CSRF: un formulario de otra web no puede añadir cabeceras propias sin CORS (que no damos)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(CSRF_HEADER) != "1":
+            raise HTTPException(403, "Falta la cabecera anti-CSRF")
+        return who
+    return dep
+
+
+def public_who(who: dict) -> dict:
+    p = who["perms"]
+    return {"login": who["login"], "name": who["name"], "method": who["method"],
+            "perms": p.to_json() if p else None}
 
 
 # ------------------------------------------------------------------ audit
@@ -87,6 +120,7 @@ def audit(actor: dict, node: str, action: str, params: dict | None, status: int,
     entry = {
         "t": round(time.time(), 3),
         "actor": actor.get("login") or "?",
+        "via": actor.get("method"),
         "node": node,
         "action": action,
         "params": params or {},

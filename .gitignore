@@ -13,3 +13,7 @@ venv/
 .vscode/
 .idea/
 .DS_Store
+
+# configuración local (puede tener usuarios, IPs, tokens): se versionan solo los *.example.yml
+config/*.yml
+!config/*.example.yml

@@ -30,7 +30,7 @@ def _client(remote) -> tuple[httpx.AsyncClient, str, dict]:
 
 
 async def forward(request: Request, subpath: str, remote=None, actor: str | None = None,
-                  body: bytes | None = None):
+                  body: bytes | None = None, extra: dict | None = None):
     """Devuelve una respuesta de FastAPI con lo que conteste el destino."""
     if remote is None and not executor_available():
         return JSONResponse({"detail": "El ejecutor no está activo en este nodo. "
@@ -43,6 +43,7 @@ async def forward(request: Request, subpath: str, remote=None, actor: str | None
         headers["content-length"] = cl
     if actor:
         headers["x-homelab-actor"] = actor
+    headers.update(extra or {})
     content = body if body is not None else (request.stream() if request.method == "POST" else None)
     req = client.build_request(request.method, f"{base}/{subpath}", params=request.query_params,
                                headers=headers, content=content)
@@ -61,9 +62,9 @@ async def forward(request: Request, subpath: str, remote=None, actor: str | None
 
 
 async def call(request: Request, subpath: str, remote=None, actor: str | None = None,
-               body: bytes | None = None) -> tuple[int, bytes, str]:
+               body: bytes | None = None, extra: dict | None = None) -> tuple[int, bytes, str]:
     """Igual que forward pero lee la respuesta entera (para acciones pequeñas que se auditan)."""
-    resp = await forward(request, subpath, remote, actor, body)
+    resp = await forward(request, subpath, remote, actor, body, extra)
     if isinstance(resp, JSONResponse):
         return resp.status_code, resp.body, "application/json"
     chunks = [c async for c in resp.body_iterator]

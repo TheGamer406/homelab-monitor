@@ -29,6 +29,7 @@
 
     <div class="side-foot">
       <div class="nav-item who" id="who"></div>
+      <button class="btn sm ghost auth-btn" id="authBtn" type="button" hidden></button>
       <button class="live" id="liveBtn" type="button" title="Pausar / reanudar actualización (P)">
         <span id="pulse" class="pulse"></span>
         <span id="liveTxt">En vivo</span>
@@ -69,6 +70,27 @@
     </div>
     <div class="palette-list" id="paletteList"></div>
     <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> moverse</span><span><kbd>Enter</kbd> abrir</span><span><kbd>1</kbd>–<kbd>0</kbd> ir a sección</span><span><kbd>P</kbd> pausar</span></div>
+  </div>
+</div>
+
+<!-- Inicio de sesión -->
+<div class="login-wrap" id="login" hidden>
+  <div class="login-card">
+    <div class="brand login-brand">
+      <svg viewBox="0 0 32 32" width="26" height="26"><path d="M5 20h5l3-9 4 13 3-7h7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>homelab<b>monitor</b></span>
+    </div>
+    <p class="muted" id="loginTs">Entra con tu usuario y contraseña del servidor.</p>
+    <div class="login-msg" id="loginMsg" hidden></div>
+    <form id="loginForm" autocomplete="on">
+      <label class="field">Usuario<input class="input" id="loginUser" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+      <label class="field">Contraseña<input class="input" id="loginPass" name="password" type="password" autocomplete="current-password" required></label>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:6px">
+        <button class="btn ghost" id="loginCancel" type="button">Cancelar</button>
+        <button class="btn primary" id="loginBtn" type="submit">Entrar</button>
+      </div>
+    </form>
+    <div id="loginOff" class="notice" hidden><div>El acceso con usuarios del servidor no está configurado. Un administrador puede activarlo en <code>config/access.yml</code>.</div></div>
   </div>
 </div>
 

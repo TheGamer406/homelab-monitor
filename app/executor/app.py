@@ -6,6 +6,8 @@ comprobó permisos y dejó registro. Por eso solo expone operaciones concretas y
 """
 from __future__ import annotations
 
+import contextvars
+import json
 import logging
 import os
 
@@ -19,6 +21,8 @@ log = logging.getLogger("executor")
 
 app = FastAPI(title="Homelab executor", docs_url=None, redoc_url=None, openapi_url=None)
 MODULES: list[str] = []
+# Carpetas a las que el hub limita a la persona que pide esta acción (None = todas las permitidas)
+USER_ROOTS: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("user_roots", default=None)
 
 
 @app.exception_handler(host.HostError)
@@ -28,7 +32,17 @@ async def host_error(_req: Request, exc: host.HostError):
 
 @app.middleware("http")
 async def log_actor(request: Request, call_next):
-    resp = await call_next(request)
+    roots = None
+    if raw := request.headers.get("x-homelab-roots"):
+        try:
+            roots = [str(x) for x in json.loads(raw)] or None
+        except ValueError:
+            return JSONResponse({"detail": "Cabecera de carpetas no válida"}, status_code=400)
+    token = USER_ROOTS.set(roots)
+    try:
+        resp = await call_next(request)
+    finally:
+        USER_ROOTS.reset(token)
     if request.method != "GET":
         log.info("%s %s actor=%s -> %s", request.method, request.url.path,
                  request.headers.get("x-homelab-actor", "?"), resp.status_code)

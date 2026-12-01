@@ -38,7 +38,7 @@ Lee esto antes de activar la gestión: el ejecutor equivale a tener **root** en 
 |---|---|---|
 | **Monitor** (`homelab-monitor`) | Leer métricas del host | Escucha solo en `127.0.0.1`; se publica únicamente dentro del tailnet con `tailscale serve` |
 | **Ejecutor** (`homelab-executor`) | Cambios en el host | Opt-in (`--profile manage`), **sin red** (solo un socket unix con el monitor), solo operaciones concretas y validadas (no hay "ejecutar comando") |
-| **Usuarios** | — | `tailscale serve` indica quién eres (`Tailscale-User-Login`). Solo los `ADMINS` (por defecto, el dueño del nodo) pueden gestionar; el resto del tailnet solo ve |
+| **Usuarios** | — | Identidad de Tailscale o login con usuario del servidor; permisos por usuario/grupo en `config/access.yml` (ver abajo) |
 | **Peticiones** | — | Cabecera anti-CSRF obligatoria en todo lo que cambia algo |
 | **Registro** | — | Cada acción queda en `data/audit.jsonl` (quién, qué, nodo, resultado) y en la página **Registro** |
 
@@ -50,6 +50,39 @@ Barandillas incluidas:
 
 > **Docker y ufw:** los puertos que publica Docker **se saltan ufw**. La página Firewall los marca
 > y explica cómo cerrarlos (publicarlos en `127.0.0.1` o en la IP de Tailscale).
+
+## Quién puede entrar y qué puede hacer
+
+Hay dos formas de entrar:
+
+1. **Tailscale** — los `ADMINS` del `.env` (por defecto, el dueño del nodo) entran directos como admin.
+   Otras cuentas de Tailscale pueden tener permisos en `config/access.yml`.
+2. **Usuario del servidor** — usuario y contraseña de Linux del hub (pantalla de login). Solo entran
+   los usuarios o grupos que aparezcan en `config/access.yml`; `root` nunca.
+
+```bash
+cp config/access.example.yml config/access.yml   # se recarga sola al guardar
+```
+
+```yaml
+users:
+  tu-usuario: admin
+  ana: viewer                       # ve todo, no gestiona nada
+  pedro: operator                   # ve todo, gestiona contenedores y servicios
+  fotos:                            # a medida
+    view: [overview]
+    manage: [files]
+    files: [/srv/fotos]             # en Archivos solo ve esta carpeta
+groups:
+  homelab: viewer                   # cualquiera del grupo Linux "homelab"
+anonymous: none                     # sin sesión: pantalla de login
+```
+
+Permisos: `view` (secciones del monitor), `manage` (`containers`, `files`, `services`, `firewall`,
+`audit`), `nodes` (a qué nodos accede) y `files` (carpetas). El servidor aplica los permisos: lo que no
+puedes ver no llega a tu navegador. Las contraseñas se comprueban contra `/etc/shadow` (yescrypt/SHA-512),
+con 5 intentos por usuario y 20 por IP cada 10 minutos. Las sesiones duran 24 h sin uso (7 días como
+máximo) y en disco solo se guarda su hash.
 
 ## Configuración (`.env`)
 
@@ -70,7 +103,8 @@ La misma imagen funciona como **hub** (UI + API), **agente** (solo API, con toke
 1. En el nodo nuevo, copia esta carpeta y crea un `.env` con el mismo `AGENT_TOKEN` que el hub.
 2. `TS_IP=$(tailscale ip -4) docker compose -f docker-compose.agent.yml up -d --build`
    (añade `--profile manage` para poder gestionarlo).
-3. En el hub, añádelo a `config/nodes.yml` y reinicia: `docker restart homelab-monitor`.
+3. En el hub, añádelo a `config/nodes.yml` (copia de `config/nodes.example.yml`) y reinicia:
+   `docker restart homelab-monitor`.
 
 ```yaml
 nodes:
@@ -97,7 +131,8 @@ navegador ──HTTPS (tailnet)──▶ tailscale serve ──▶ monitor/hub :
 app/
   main.py         API del hub/agente, permisos y reenvío de acciones
   collector.py    métricas del host
-  security.py     identidad (Tailscale), roles, CSRF, registro de auditoría
+  access.py       login con usuarios del servidor, sesiones, permisos, filtrado de datos
+  security.py     identidad (sesión / Tailscale), CSRF, registro de auditoría
   proxy.py        reenvío al ejecutor local o al agente remoto (streaming)
   executor/       docker_ops, files_ops, systemd_ops, firewall_ops
   static/         interfaz (HTML/CSS/JS sin dependencias ni build)

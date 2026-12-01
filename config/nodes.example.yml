@@ -1,3 +1,4 @@
+# Copia este archivo a config/nodes.yml.
 # Nodos remotos que el hub va a monitorear (además de este servidor).
 # En cada nodo corre docker-compose.agent.yml. Tras editar: docker restart homelab-monitor
 # (o POST /api/reload).

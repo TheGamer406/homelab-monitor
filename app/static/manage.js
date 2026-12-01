@@ -59,10 +59,10 @@ function dialog({ title, body = "", ok = "Aceptar", danger = false, input = null
 }
 
 // Aviso cuando la gestión no está disponible (no admin o ejecutor apagado).
-function manageBlocked() {
-  if (!isAdmin()) {
-    return `<div class="notice warn">${icon("shield")}<div><b>Solo lectura.</b> Tu usuario${state.me?.login ? ` (<code>${esc(state.me.login)}</code>)` : ""} no tiene permiso de gestión.
-      Los administradores se definen con <code>ADMINS</code> en el <code>.env</code> (por defecto, el dueño del nodo en Tailscale).</div></div>`;
+function manageBlocked(cap) {
+  if (cap && !can(cap)) {
+    return `<div class="notice warn">${icon("shield")}<div><b>Sin permiso.</b> Tu usuario${state.me?.login ? ` (<code>${esc(state.me.login)}</code>)` : ""} no puede gestionar esto.
+      Los permisos se definen en <code>config/access.yml</code>.</div></div>`;
   }
   if (!state.exec) return `<div class="empty">Comprobando el ejecutor…</div>`;
   if (!state.exec.ok) {
@@ -91,7 +91,7 @@ Object.assign(SHELLS, {
 
 LOADERS.audit = async () => {
   $("#auditReload").onclick = LOADERS.audit;
-  if (!isAdmin()) { $("#auditBody").innerHTML = manageBlocked(); return; }
+  if (!can("audit")) { $("#auditBody").innerHTML = manageBlocked("audit"); return; }
   let rows;
   try { rows = await api("/api/audit?limit=500"); } catch (e) { $("#auditBody").innerHTML = `<div class="notice crit">${icon("warn")}<div>${esc(e.message)}</div></div>`; return; }
   const nodeName = (id) => state.nodes.find((n) => n.id === id)?.name || id;
@@ -111,15 +111,15 @@ LOADERS.audit = async () => {
 const _paletteItems = paletteItems;
 paletteItems = function () {
   const items = _paletteItems();
-  if (isAdmin()) {
+  {
     const nid = state.nodeId || state.nodes[0]?.id || "local";
-    items.splice(SECTIONS.length, 0, ...MANAGE.map((x) => ({ g: "Gestión", icon: x.icon, label: x.label, go: `#/n/${enc(nid)}/${x.id}` })));
+    items.splice(SECTIONS.length, 0, ...MANAGE.filter((x) => sees(x.id)).map((x) => ({ g: "Gestión", icon: x.icon, label: x.label, go: `#/n/${enc(nid)}/${x.id}` })));
   }
   return items;
 };
 
 // ------------------------------------------------------------ contenedores
-const canManage = () => isAdmin() && state.exec?.ok;
+const canManage = () => can("containers") && state.exec?.ok;
 
 function containerActions(i) {
   if (!canManage()) return "";
@@ -169,7 +169,7 @@ DRAWERS.container = (s, key) => {
       </div>
       <div class="logbox" id="logBox">Cargando…</div>
       <div class="btn-row" style="margin-top:10px"><button class="btn sm ghost" id="logCopy">Copiar</button><button class="btn sm ghost" id="logDown">Descargar .log</button></div>`
-      : manageBlocked()),
+      : manageBlocked("containers")),
     after: () => canManage() && startLogs(key),
   };
 };
@@ -250,7 +250,7 @@ Object.assign(SHELLS, {
 });
 
 LOADERS.files = async () => {
-  const blocked = manageBlocked();
+  const blocked = manageBlocked("files");
   if (blocked) { $("#fsBody").innerHTML = blocked; return; }
   let path = parseHash().ref;
   try {
@@ -421,7 +421,7 @@ Object.assign(SHELLS, {
 
 LOADERS.services = async () => {
   $("#svcReload").onclick = () => { svc.list = null; LOADERS.services(); };
-  const blocked = manageBlocked() || needsHost();
+  const blocked = manageBlocked("services") || needsHost();
   if (blocked) { $("#svcBody").innerHTML = blocked; return; }
   if (!svc.list || svc.node !== state.nodeId) {
     $("#svcBody").innerHTML = `<div class="empty">Cargando servicios…</div>`;
@@ -606,7 +606,7 @@ Object.assign(SHELLS, {
 LOADERS.firewall = async () => {
   $("#fwReload").onclick = LOADERS.firewall;
   $("#fwAdd").onclick = () => fwRuleDialog();
-  const blocked = manageBlocked() || needsHost();
+  const blocked = manageBlocked("firewall") || needsHost();
   if (blocked) { $("#fwBody").innerHTML = blocked; $("#fwAdd").disabled = true; return; }
   try { fw.data = await apiX("fw/status"); } catch (e) {
     $("#fwBody").innerHTML = `<div class="notice crit">${icon("warn")}<div>${esc(e.message)}</div></div>`; return;
