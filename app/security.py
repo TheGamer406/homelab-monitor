@@ -40,7 +40,7 @@ def need(cap: str | None = None):
         p = who["perms"]
         if p is None:
             raise HTTPException(401, "Inicia sesión para continuar")
-        if cap == "any-manage" and not (p.manage - {"audit", "users"}):
+        if cap == "any-manage" and not (p.manage - {"audit", "users", "mail"}):
             raise HTTPException(403, "No tienes permisos de gestión")
         if cap and cap != "any-manage" and cap not in p.manage:
             raise HTTPException(403, f"No tienes permiso para esto ({cap})")

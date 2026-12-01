@@ -10,6 +10,7 @@ login obligatorio por GitHub, cuenta propia o usuario del servidor.
 - **Gestión** (opcional): iniciar/parar/reiniciar contenedores y ver sus logs, **gestor de
   archivos** con subida por arrastre, **servicios systemd** y **firewall** (ufw) con un mapa de
   qué está expuesto a internet.
+- **Correo con Resend**: tus envíos y dominios, y las alertas del servidor por correo.
 - **Varios nodos**: un hub con la interfaz y un agente ligero en cada máquina.
 - Buscador global (`Ctrl K`): encuentra cualquier contenedor, puerto, IP o proceso.
 
@@ -63,7 +64,7 @@ Se puede entrar de dos formas:
 Los accesos se gestionan en la página **Usuarios** (o con `cli.py`). Tipos: cuenta del panel,
 usuario de Linux, grupo de Linux y cuenta de GitHub. Cada acceso tiene un rol (`admin`,
 `operator`, `viewer`) o permisos a medida: qué secciones ve, qué gestiona (`containers`, `files`,
-`services`, `firewall`, `audit`, `users`), a qué nodos accede y qué carpetas ve en Archivos.
+`services`, `firewall`, `audit`, `users`, `mail`), a qué nodos accede y qué carpetas ve en Archivos.
 
 **Primer administrador** (instalación nueva):
 
@@ -85,13 +86,32 @@ cada 10 minutos; sesiones de 24 h sin uso (7 días como máximo), guardadas como
 **Usuarios**; siempre debe quedar un administrador, y nadie puede quitarse a sí mismo el acceso de admin.
 Todo queda en el **Registro**.
 
+## Correo con Resend
+
+Si usas [Resend](https://resend.com), la página **Gestión → Correo** muestra tus envíos recientes con
+su estado (entregado, abierto, rebotado, spam…), la vista previa de cada correo, tus dominios con sus
+registros DNS y tus claves API. Desde ahí puedes volver a comprobar el DNS de un dominio, cancelar
+envíos programados y mandar un correo de prueba.
+
+Además el monitor puede **enviarte las alertas del servidor por correo** (críticas y/o avisos, también
+cuando se resuelven o un nodo deja de responder), agrupadas en un solo correo y sin repetir la misma
+alerta antes del tiempo que elijas.
+
+1. Crea una clave en [resend.com/api-keys](https://resend.com/api-keys): **Full access** para ver
+   todo, o **Sending access** si solo quieres las alertas.
+2. Ponla en el `.env` como `RESEND_API_KEY=re_…` y ejecuta `docker compose up -d`.
+3. En **Correo → Alertas por correo** elige remitente (de un dominio verificado) y destinatarios.
+
+La clave solo vive en el `.env`: el panel nunca la muestra ni la guarda en otro sitio.
+
 ## Configuración (`.env`)
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `AGENT_TOKEN` | — | Secreto compartido entre hub y agentes |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | — | Activan "Continuar con GitHub" |
-| `PUBLIC_URL` | se deduce | URL con la que abres el panel (para el callback de GitHub) |
+| `PUBLIC_URL` | se deduce | URL con la que abres el panel (callback de GitHub y enlace en los correos) |
+| `RESEND_API_KEY` | — | Activa la página Correo y las alertas por correo |
 | `FILE_ROOTS` | `/home,/srv,/mnt,/media` | Carpetas visibles en el gestor de archivos |
 | `DOCKER_RUNTIME` | `runc` | `nvidia` si hay GPU NVIDIA |
 | `MONITOR_PORT` | `7070` | Puerto local del monitor |
@@ -135,6 +155,7 @@ app/
   access.py       cuentas, login (panel / Linux / GitHub), sesiones, permisos, filtrado de datos
   security.py     identidad por sesión, CSRF, registro de auditoría
   cli.py          gestión de accesos desde la terminal
+  mail.py         Resend: envíos, dominios y alertas por correo
   proxy.py        reenvío al ejecutor local o al agente remoto (streaming)
   executor/       docker_ops, files_ops, systemd_ops, firewall_ops
   static/         interfaz (HTML/CSS/JS sin dependencias ni build)

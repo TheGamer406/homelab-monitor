@@ -68,12 +68,20 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] `cli.py` para crear el primer administrador; migración automática del antiguo `config/access.yml`
 - [x] Siempre queda un admin; nadie puede quitarse su propio acceso de admin
 
-## Fase 8 — Próximo ⏳
+## Fase 8 — Correo con Resend ✅
+- [x] Envíos recientes con estado, filtro y vista previa segura (iframe sin scripts)
+- [x] Dominios con registros DNS (copiar) y "volver a comprobar"; claves API (solo lectura)
+- [x] Cancelar envíos programados; correo de prueba
+- [x] Alertas del servidor por correo: niveles, resueltas, nodo caído, agrupadas, sin repetir (cooldown)
+- [x] Clave solo en `.env`; permiso propio `mail`; todo en el Registro
+
+## Fase 9 — Próximo ⏳
 - [ ] Segundo factor (TOTP) para cuentas del panel y usuarios de Linux
 - [ ] Firewall: reglas en la cadena `DOCKER-USER` (persistentes) para cerrar puertos de Docker sin tocar el compose
 - [ ] Contenedores: actualizar imagen / recrear stack de compose
 - [ ] Historial persistente (SQLite) para que no se pierda al reiniciar
-- [ ] Notificaciones (ntfy / Telegram / correo) cuando salta una alerta
+- [ ] Más canales de notificación (ntfy / Telegram)
+- [ ] Recibir eventos de Resend por webhook (rebotes en tiempo real)
 - [ ] Editor de texto para archivos de configuración pequeños
 - [x] CI en GitHub Actions (tests + sintaxis)
 - [ ] Tests de integración (API completa con ejecutor de prueba)

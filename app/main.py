@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 import access
+import mail
 import proxy
 import security
 from collector import Collector, summary
@@ -87,16 +88,37 @@ async def poll_remotes():
             await asyncio.sleep(POLL)
 
 
+async def alert_mail_loop():
+    """Cada 30 s mira las alertas de todos los nodos y avisa por correo de las nuevas/resueltas."""
+    await asyncio.sleep(20)
+    while True:
+        try:
+            current: dict[str, dict[str, dict]] = {}
+            snap = local_snapshot()
+            if snap:
+                current[LOCAL_NAME or collector.static["hostname"]] = {a["msg"]: a for a in snap.get("alerts", [])}
+            for r in remotes.values():
+                stale = time.time() - r.last_ok > max(POLL * 4, 20)
+                alerts = {a["msg"]: a for a in (r.snapshot or {}).get("alerts", [])} if not stale else {}
+                if stale and r.last_ok and mail.load_config().get("node_offline"):
+                    alerts["offline"] = {"level": "crit", "msg": f"El nodo {r.name} no responde"}
+                current[r.name] = alerts
+            await mail.notifier.tick(current, os.environ.get("PUBLIC_URL") or None, security.audit)
+        except Exception:  # noqa: BLE001
+            log.exception("error en las alertas por correo")
+        await asyncio.sleep(30)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     collector.start()
-    task = None
+    tasks = []
     if MODE == "hub":
         load_nodes()
-        task = asyncio.create_task(poll_remotes())
+        tasks = [asyncio.create_task(poll_remotes()), asyncio.create_task(alert_mail_loop())]
     yield
-    if task:
-        task.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="Homelab Monitor", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -413,6 +435,62 @@ if MODE == "hub":
                 return resp.json()
             except Exception as e:  # noqa: BLE001
                 return JSONResponse({"error": str(e)}, status_code=502)
+
+    # ------------------------------------------------------- correo (Resend)
+    async def mail_call(who: dict | None, action: str | None, params: dict, coro):
+        try:
+            out = await coro
+        except mail.MailError as e:
+            if action:
+                security.audit(who, "-", action, params, e.status, str(e))
+            raise HTTPException(e.status, str(e)) from e
+        if action:
+            security.audit(who, "-", action, params, 200)
+        return out
+
+    @app.get("/api/mail")
+    async def mail_overview(who: dict = Depends(security.need("mail"))):
+        ov = await mail.overview()
+        return {**ov, "config": mail.load_config(), "sent_alerts": mail.notifier.history}
+
+    @app.get("/api/mail/emails")
+    async def mail_emails(after: str = "", who: dict = Depends(security.need("mail"))):
+        params = {"limit": 100, **({"after": mail.check_id(after)} if after else {})}
+        return await mail_call(None, None, {}, mail.call("GET", "/emails", params=params, ttl=20))
+
+    @app.get("/api/mail/emails/{eid}")
+    async def mail_email(eid: str, who: dict = Depends(security.need("mail"))):
+        return await mail_call(None, None, {}, mail.call("GET", f"/emails/{mail.check_id(eid)}", ttl=10))
+
+    @app.post("/api/mail/emails/{eid}/cancel")
+    async def mail_cancel(eid: str, who: dict = Depends(security.need("mail"))):
+        return await mail_call(who, "mail/cancel", {"id": eid}, mail.call("POST", f"/emails/{mail.check_id(eid)}/cancel"))
+
+    @app.get("/api/mail/domains/{did}")
+    async def mail_domain(did: str, who: dict = Depends(security.need("mail"))):
+        return await mail_call(None, None, {}, mail.call("GET", f"/domains/{mail.check_id(did)}", ttl=30))
+
+    @app.post("/api/mail/domains/{did}/verify")
+    async def mail_verify(did: str, who: dict = Depends(security.need("mail"))):
+        return await mail_call(who, "mail/verify-domain", {"id": did}, mail.call("POST", f"/domains/{mail.check_id(did)}/verify"))
+
+    @app.post("/api/mail/config")
+    async def mail_config(body: dict, who: dict = Depends(security.need("mail"))):
+        async def run():
+            return mail.save_config(body)
+        return await mail_call(who, "mail/config", body, run())
+
+    @app.post("/api/mail/test")
+    async def mail_test(body: dict, who: dict = Depends(security.need("mail"))):
+        cfg = mail.load_config()
+        frm = str(body.get("from") or cfg["from"] or "")
+        to = [str(body.get("to"))] if body.get("to") else cfg["to"]
+        subject, text, html = mail.render_alerts(
+            [(LOCAL_NAME or collector.static["hostname"], {"level": "warn", "msg": "Correo de prueba: las alertas funcionan"})],
+            [], os.environ.get("PUBLIC_URL") or None)
+        return await mail_call(who, "mail/test", {"from": frm, "to": to},
+                               mail.send(frm, to, "Prueba · " + subject.split(": ", 1)[-1], text, html,
+                                         tags=[{"name": "source", "value": "homelab-test"}]))
 
     @app.post("/api/reload")
     def reload_nodes(who: dict = Depends(security.need("audit"))):

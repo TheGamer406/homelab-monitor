@@ -14,7 +14,7 @@ o con `cli.py`. Tipos de cuenta:
 
 Permisos de cada cuenta:
   view    secciones del monitor que ve                    ("*" = todas; el resumen siempre)
-  manage  containers files services firewall audit users ("*" = todo)
+  manage  containers files services firewall audit users mail ("*" = todo)
   nodes   nodos a los que tiene acceso                   (por defecto todos)
   files   carpetas a las que se limita en Archivos
 """
@@ -49,7 +49,7 @@ COOKIE = "hm_session"
 MIN_PASSWORD = 10
 
 VIEW = ["overview", "alerts", "history", "containers", "processes", "network", "ports", "tailscale", "storage", "hardware"]
-MANAGE = ["containers", "files", "services", "firewall", "audit", "users"]
+MANAGE = ["containers", "files", "services", "firewall", "audit", "users", "mail"]
 ROLES = {
     "admin": {"view": "*", "manage": "*"},
     "operator": {"view": "*", "manage": ["containers", "services"]},

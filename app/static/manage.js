@@ -749,7 +749,7 @@ async function fwRuleDialog() {
 const KIND_ES = { local: "Cuenta del panel", linux: "Usuario Linux", linux_group: "Grupo Linux", github: "GitHub" };
 const VIEW_ES = { overview: "Resumen", alerts: "Alertas", history: "Historial", containers: "Contenedores", processes: "Procesos",
   network: "Red", ports: "Puertos", tailscale: "Tailscale", storage: "Almacenamiento", hardware: "Hardware" };
-const MANAGE_ES = { containers: "Contenedores", files: "Archivos", services: "Servicios", firewall: "Firewall", audit: "Registro", users: "Usuarios" };
+const MANAGE_ES = { containers: "Contenedores", files: "Archivos", services: "Servicios", firewall: "Firewall", audit: "Registro", users: "Usuarios", mail: "Correo" };
 const ROLE_DESC = { admin: "Todo", operator: "Ve todo · gestiona contenedores y servicios", viewer: "Ve todo · no cambia nada", personalizado: "elige abajo qué ve y qué gestiona" };
 const acc = { data: null };
 
@@ -894,4 +894,200 @@ window.changeOwnPassword = async () => {
     <label class="field" style="margin-top:10px">Nueva (mín. 10 caracteres)<input class="input" id="opNew" type="password" autocomplete="new-password"></label>`;
   if (!(await dialog({ title: "Cambiar mi contraseña", body, ok: "Cambiar" }))) return;
   await act("Contraseña cambiada", () => postJSON("/api/me/password", { current: $("#opCur").value, new: $("#opNew").value }));
+};
+
+// ------------------------------------------------------------------ correo
+const mailS = { data: null, tab: "emails", filter: "", status: "all", detail: {}, domain: {} };
+const EV = {  // estado del último evento de Resend -> [texto, clase]
+  delivered: ["Entregado", "ok"], opened: ["Abierto", "ok"], clicked: ["Clic", "ok"], sent: ["Enviado", ""],
+  queued: ["En cola", ""], scheduled: ["Programado", ""], delivery_delayed: ["Retrasado", "warn"],
+  bounced: ["Rebotado", "crit"], failed: ["Falló", "crit"], complained: ["Marcado spam", "crit"],
+  suppressed: ["Suprimido", "warn"], canceled: ["Cancelado", ""],
+};
+const DOM = { verified: ["Verificado", "ok"], pending: ["Pendiente", "warn"], not_started: ["Sin iniciar", "warn"],
+  partially_verified: ["Parcial", "warn"], partially_failed: ["Falló en parte", "crit"], failed: ["Falló", "crit"], temporary_failure: ["Fallo temporal", "warn"] };
+const evTag = (e) => { const [t, c] = EV[e] || [e || "—", ""]; return `<span class="tag ${c === "crit" ? "warn" : c}" style="${c === "crit" ? "color:var(--crit)" : ""}">${esc(t)}</span>`; };
+const domTag = (st) => { const [t, c] = DOM[st] || [st, ""]; return `<span class="tag ${c === "crit" ? "warn" : c}" style="${c === "crit" ? "color:var(--crit)" : ""}">${esc(t)}</span>`; };
+const toList = (v) => (Array.isArray(v) ? v : v ? [v] : []).join(", ");
+
+Object.assign(SHELLS, {
+  mail: () => `
+    <div class="page-head"><div><h1>Correo</h1><p id="mailSum">Tus envíos con Resend y las alertas del servidor por correo.</p></div>
+      <div class="btn-row"><button class="btn" id="mailReload">${icon("refresh")} Actualizar</button><a class="btn ghost" href="https://resend.com/emails" target="_blank" rel="noopener">Abrir Resend ↗</a></div></div>
+    <div id="mailBody"></div>`,
+});
+
+LOADERS.mail = async () => {
+  $("#mailReload").onclick = LOADERS.mail;
+  if (!can("mail")) { $("#mailBody").innerHTML = manageBlocked("mail"); return; }
+  try { mailS.data = await api("/api/mail"); } catch (e) {
+    $("#mailBody").innerHTML = `<div class="notice crit">${icon("warn")}<div>${esc(e.message)}</div></div>`; return;
+  }
+  renderMail();
+};
+
+function renderMail() {
+  const d = mailS.data;
+  if (!d.configured) {
+    $("#mailBody").innerHTML = `<div class="notice info">${icon("mail")}<div><b>Conecta tu cuenta de Resend.</b>
+      <ol style="margin:6px 0 0;padding-left:18px"><li>En <a class="link" href="https://resend.com/api-keys" target="_blank" rel="noopener">resend.com/api-keys</a> crea una clave con permiso <b>Full access</b> (para ver envíos y dominios).</li>
+      <li>Ponla en el <code>.env</code> como <code>RESEND_API_KEY=re_…</code> y ejecuta <code>docker compose up -d</code>.</li></ol></div></div>`;
+    return;
+  }
+  const emails = d.emails || [];
+  const count = (pred) => emails.filter(pred).length;
+  const bad = count((e) => ["bounced", "failed", "complained"].includes(e.last_event));
+  const okN = count((e) => ["delivered", "opened", "clicked"].includes(e.last_event));
+  const verified = (d.domains || []).filter((x) => x.status === "verified").length;
+  $("#mailSum").textContent = d.error ? "Conectado con limitaciones" : `${emails.length} envíos recientes · ${verified}/${(d.domains || []).length} dominios verificados`;
+  const tabs = [["emails", "Envíos"], ["domains", "Dominios"], ["alerts", "Alertas por correo"], ["keys", "Claves API"]];
+  $("#mailBody").innerHTML = `
+    ${d.error ? `<div class="notice warn">${icon("warn")}<div>${esc(d.error)}${d.restricted ? "<br>Las <b>alertas por correo</b> sí funcionan con esta clave." : ""}</div></div>` : ""}
+    ${d.error ? "" : `<div class="stat-cards">
+      <div class="stat-card"><div class="l">Envíos recientes</div><div class="v">${emails.length}${d.has_more ? "+" : ""}</div></div>
+      <div class="stat-card ok"><div class="l">Entregados / abiertos</div><div class="v">${okN}</div></div>
+      <div class="stat-card ${bad ? "crit" : ""}"><div class="l">Rebotes, fallos o spam</div><div class="v">${bad}</div></div>
+      <div class="stat-card ${verified < (d.domains || []).length ? "warn" : "ok"}"><div class="l">Dominios verificados</div><div class="v">${verified}/${(d.domains || []).length}</div></div>
+      ${Object.entries(d.quota || {}).map(([k, v]) => `<div class="stat-card"><div class="l">Cuota ${k.includes("daily") ? "diaria" : "mensual"} usada</div><div class="v">${esc(v)}</div></div>`).join("")}
+    </div>`}
+    <div class="tabs">${tabs.map(([k, l]) => `<button data-mtab="${k}" class="${mailS.tab === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div id="mailTab"></div>`;
+  $$("[data-mtab]").forEach((b) => (b.onclick = () => { mailS.tab = b.dataset.mtab; renderMail(); }));
+  ({ emails: mailEmails, domains: mailDomains, alerts: mailAlerts, keys: mailKeys })[mailS.tab]();
+}
+
+function mailEmails() {
+  const d = mailS.data;
+  if (d.error) { $("#mailTab").innerHTML = `<div class="empty">No disponible con esta clave.</div>`; return; }
+  const all = d.emails || [];
+  const groups = { all: () => true, ok: (e) => ["delivered", "opened", "clicked"].includes(e.last_event),
+    bad: (e) => ["bounced", "failed", "complained", "suppressed", "delivery_delayed"].includes(e.last_event),
+    pending: (e) => ["queued", "scheduled", "sent"].includes(e.last_event) };
+  const n = (k) => all.filter(groups[k]).length;
+  const q = mailS.filter.toLowerCase();
+  const items = all.filter(groups[mailS.status]).filter((e) => match(q, toList(e.to), e.from, e.subject));
+  $("#mailTab").innerHTML = `
+    <div class="toolbar">
+      <label class="search">${icon("search")}<input type="search" id="mailFilter" placeholder="Destinatario, asunto, remitente…" value="${esc(mailS.filter)}"></label>
+      ${seg("mailStatus", [["all", `Todos<span class="n">${n("all")}</span>`], ["ok", `Entregados<span class="n">${n("ok")}</span>`], ["pending", `En curso<span class="n">${n("pending")}</span>`], ["bad", `Con problemas<span class="n">${n("bad")}</span>`]], mailS.status)}
+    </div>
+    <div class="card table-wrap"><table class="tbl"><thead><tr><th>Para</th><th>Asunto</th><th>Estado</th><th class="hide-sm">De</th><th class="num">Cuándo</th><th class="chev"></th></tr></thead><tbody>
+      ${items.map((e) => `<tr data-open="email:${esc(e.id)}">
+        <td class="trunc" style="max-width:220px">${esc(toList(e.to))}</td>
+        <td class="trunc name" style="max-width:340px">${esc(e.subject || "(sin asunto)")}</td>
+        <td>${evTag(e.last_event)}</td>
+        <td class="hide-sm dim trunc" style="max-width:200px">${esc(e.from)}</td>
+        <td class="num dim">${esc(fmtWhen(Date.parse(e.created_at) / 1000))}</td>
+        <td class="chev">${icon("chev").replace("<svg", '<svg width="14" height="14"')}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Sin envíos${q ? " que coincidan" : ""}</td></tr>`}
+    </tbody></table>${d.has_more ? `<div class="tbl-foot">Se muestran los 100 más recientes. El resto, en <a class="link" href="https://resend.com/emails" target="_blank" rel="noopener">Resend</a>.</div>` : ""}</div>`;
+  $("#mailFilter").oninput = (e) => { mailS.filter = e.target.value; const pos = e.target.selectionStart; mailEmails(); const f = $("#mailFilter"); f.focus(); f.setSelectionRange(pos, pos); };
+  $("#mailStatus").onclick = (e) => { const b = e.target.closest("button"); if (b) { mailS.status = b.dataset.v; mailEmails(); } };
+}
+
+function mailDomains() {
+  const d = mailS.data;
+  if (d.error) { $("#mailTab").innerHTML = `<div class="empty">No disponible con esta clave.</div>`; return; }
+  $("#mailTab").innerHTML = `<div class="card table-wrap"><table class="tbl"><thead><tr><th>Dominio</th><th>Estado</th><th class="hide-sm">Región</th><th class="hide-sm">Envío / recepción</th><th class="hide-sm">Creado</th><th class="chev"></th></tr></thead><tbody>
+    ${(d.domains || []).map((x) => `<tr data-open="domain:${esc(x.id)}">
+      <td class="name">${esc(x.name)}</td><td>${domTag(x.status)}</td><td class="hide-sm dim">${esc(x.region || "")}</td>
+      <td class="hide-sm dim">${x.capabilities ? `${x.capabilities.sending === "enabled" ? "envía" : "—"} · ${x.capabilities.receiving === "enabled" ? "recibe" : "no recibe"}` : "—"}</td>
+      <td class="hide-sm dim">${esc(fmtWhen(Date.parse(x.created_at) / 1000))}</td>
+      <td class="chev">${icon("chev").replace("<svg", '<svg width="14" height="14"')}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Sin dominios. Añádelos en Resend.</td></tr>`}
+  </tbody></table></div>`;
+}
+
+function mailKeys() {
+  const d = mailS.data;
+  if (d.error) { $("#mailTab").innerHTML = `<div class="empty">No disponible con esta clave.</div>`; return; }
+  $("#mailTab").innerHTML = `<div class="card table-wrap"><table class="tbl"><thead><tr><th>Nombre</th><th>Creada</th><th>Último uso</th></tr></thead><tbody>
+    ${(d.api_keys || []).map((k) => `<tr><td class="name">${esc(k.name)}</td><td class="dim">${esc(fmtWhen(Date.parse(k.created_at) / 1000))}</td>
+      <td class="dim">${k.last_used_at ? esc(fmtAgo(k.last_used_at)) : "nunca"}</td></tr>`).join("") || `<tr><td colspan="3" class="empty">Sin claves</td></tr>`}
+  </tbody></table><div class="tbl-foot">Las claves se crean y borran en Resend: el panel no guarda ni muestra secretos.</div></div>`;
+}
+
+function mailAlerts() {
+  const d = mailS.data, c = d.config;
+  const senders = (d.domains || []).filter((x) => x.status === "verified").map((x) => `Homelab <alertas@${x.name}>`);
+  $("#mailTab").innerHTML = `
+    <div class="card">
+      <div class="card-title">Avisos del servidor por correo</div>
+      <label class="chk" style="margin-bottom:12px"><input type="checkbox" id="maEnabled" ${c.enabled ? "checked" : ""}> <b>Enviarme las alertas por correo</b></label>
+      <div class="form-grid">
+        <label class="field">Remitente (de un dominio verificado)<input class="input" id="maFrom" list="maSenders" value="${esc(c.from)}" placeholder="Homelab <alertas@tudominio.com>"></label>
+        <label class="field">Destinatarios (separados por coma)<input class="input" id="maTo" value="${esc(c.to.join(", "))}" placeholder="tu@correo.com"></label>
+        <label class="field">No repetir la misma alerta antes de (min)<input class="input" id="maCool" type="number" min="5" max="1440" value="${c.cooldown_min}"></label>
+      </div>
+      <datalist id="maSenders">${senders.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+      <div class="chk-grid" style="margin-top:14px">
+        <label class="chk"><input type="checkbox" id="maCrit" ${c.levels.includes("crit") ? "checked" : ""}> Alertas críticas</label>
+        <label class="chk"><input type="checkbox" id="maWarn" ${c.levels.includes("warn") ? "checked" : ""}> Avisos</label>
+        <label class="chk"><input type="checkbox" id="maRes" ${c.send_resolved ? "checked" : ""}> Avisar cuando se resuelvan</label>
+        <label class="chk"><input type="checkbox" id="maOff" ${c.node_offline ? "checked" : ""}> Nodo sin conexión</label>
+      </div>
+      <div class="btn-row" style="margin-top:16px"><button class="btn primary" id="maSave">Guardar</button><button class="btn" id="maTest">${icon("send")} Enviar correo de prueba</button></div>
+      <p class="dim" style="font-size:12px;margin:12px 0 0">Las alertas que ya estaban activas al arrancar el monitor no se envían. Varias alertas a la vez llegan en un solo correo.</p>
+    </div>
+    <div class="sec-title"><h2>Últimos avisos enviados</h2></div>
+    <div class="card table-wrap"><table class="tbl"><tbody>
+      ${(d.sent_alerts || []).map((h) => `<tr><td class="dim mono" style="white-space:nowrap">${esc(fmtWhen(h.t))}</td><td>${esc(h.subject)}</td><td>${h.ok ? '<span class="tag ok">enviado</span>' : `<span class="tag warn" title="${esc(h.detail)}">error</span> <span class="dim">${esc(h.detail)}</span>`}</td></tr>`).join("") || `<tr><td class="empty">Ninguno desde que arrancó el monitor.</td></tr>`}
+    </tbody></table></div>`;
+  const val = () => ({ enabled: $("#maEnabled").checked, from: $("#maFrom").value, to: $("#maTo").value, cooldown_min: +$("#maCool").value || 60,
+    levels: [$("#maCrit").checked && "crit", $("#maWarn").checked && "warn"].filter(Boolean), send_resolved: $("#maRes").checked, node_offline: $("#maOff").checked });
+  $("#maSave").onclick = async () => { if (await act("Configuración guardada", () => postJSON("/api/mail/config", val()))) LOADERS.mail(); };
+  $("#maTest").onclick = async () => {
+    const v = val();
+    if (await act("Correo de prueba enviado", () => postJSON("/api/mail/test", { from: v.from, to: v.to.split(",")[0].trim() }))) setTimeout(LOADERS.mail, 1500);
+  };
+}
+
+// fichas de correo y de dominio (los datos se piden al abrirlas)
+DRAWERS.email = (_s, id) => {
+  const e = mailS.detail[id] || (mailS.data?.emails || []).find((x) => x.id === id);
+  if (!e) return null;
+  if (!mailS.detail[id]) api(`/api/mail/emails/${enc(id)}`).then((full) => { mailS.detail[id] = full; if (state.drawer?.key === id) { $("#drawerBody").dataset.k = ""; renderDrawer(); } }).catch(() => {});
+  const full = mailS.detail[id];
+  return {
+    title: `<h3>${esc(e.subject || "(sin asunto)")}</h3><div class="sub">${evTag(e.last_event)} · ${esc(fmtWhen(Date.parse(e.created_at) / 1000))}</div>`,
+    body: `${e.last_event === "scheduled" ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn sm danger" data-mail-cancel="${esc(id)}">Cancelar envío programado</button></div>` : ""}
+      <div class="card"><dl class="kv"><dt>De</dt><dd>${esc(e.from)}</dd><dt>Para</dt><dd>${esc(toList(e.to))}</dd>
+        ${e.cc?.length ? `<dt>CC</dt><dd>${esc(toList(e.cc))}</dd>` : ""}${e.scheduled_at ? `<dt>Programado</dt><dd>${esc(e.scheduled_at)}</dd>` : ""}
+        <dt>ID</dt><dd>${copy(e.id)}</dd>${full?.tags?.length ? `<dt>Etiquetas</dt><dd>${full.tags.map((t) => `<span class="tag">${esc(t.name)}=${esc(t.value)}</span>`).join("")}</dd>` : ""}</dl></div>
+      <div class="card"><div class="card-title">Contenido</div>${!full ? '<div class="empty">Cargando…</div>'
+        : full.html ? `<iframe sandbox="" referrerpolicy="no-referrer" style="width:100%;height:420px;border:0;border-radius:8px;background:#fff" srcdoc="${esc(full.html)}"></iframe>`
+        : `<div class="cmd">${esc(full.text || "(vacío)")}</div>`}</div>`,
+  };
+};
+
+DRAWERS.domain = (_s, id) => {
+  const x = mailS.domain[id] || (mailS.data?.domains || []).find((y) => y.id === id);
+  if (!x) return null;
+  if (!mailS.domain[id]) api(`/api/mail/domains/${enc(id)}`).then((full) => { mailS.domain[id] = full; if (state.drawer?.key === id) { $("#drawerBody").dataset.k = ""; renderDrawer(); } }).catch(() => {});
+  const recs = mailS.domain[id]?.records;
+  return {
+    title: `<h3>${esc(x.name)}</h3><div class="sub">${domTag(x.status)} · ${esc(x.region || "")}</div>`,
+    body: `${x.status !== "verified" ? `<div class="btn-row" style="margin-bottom:12px"><button class="btn sm primary" data-mail-verify="${esc(id)}">${icon("refresh")} Volver a comprobar DNS</button></div>` : ""}
+      <div class="card table-wrap"><div class="card-title pad">Registros DNS <span class="count">clic en el valor para copiar</span></div>
+      ${!recs ? '<div class="empty">Cargando…</div>' : `<table class="tbl"><thead><tr><th>Tipo</th><th>Nombre</th><th>Valor</th><th>Estado</th></tr></thead><tbody>
+        ${recs.map((r) => `<tr><td><span class="tag">${esc(r.record)}</span> <span class="dim">${esc(r.type)}</span></td><td class="mono" style="font-size:12px">${copy(r.name)}</td>
+          <td class="mono" style="font-size:12px;max-width:180px;word-break:break-all">${copy(r.value || "", (r.value || "").length > 40 ? r.value.slice(0, 40) + "…" : r.value)}${r.priority != null ? ` <span class="dim">prio ${esc(r.priority)}</span>` : ""}</td>
+          <td>${domTag(r.status)}</td></tr>`).join("")}</tbody></table>`}</div>`,
+  };
+};
+
+$("#drawer").addEventListener("click", async (e) => {
+  const c = e.target.closest("[data-mail-cancel]"), v = e.target.closest("[data-mail-verify]");
+  if (c && await dialog({ title: "¿Cancelar el envío programado?", body: "<p>Un correo cancelado no se puede volver a programar.</p>", ok: "Cancelar envío", danger: true })
+      && await act("Envío cancelado", () => postJSON(`/api/mail/emails/${enc(c.dataset.mailCancel)}/cancel`, {}))) {
+    delete mailS.detail[c.dataset.mailCancel]; closeDrawer(); LOADERS.mail();
+  }
+  if (v && await act("Comprobación de DNS solicitada (puede tardar unos minutos)", () => postJSON(`/api/mail/domains/${enc(v.dataset.mailVerify)}/verify`, {}))) {
+    delete mailS.domain[v.dataset.mailVerify]; setTimeout(LOADERS.mail, 2000);
+  }
+});
+
+// las fichas de correo y dominio no dependen del snapshot: no se redibujan cada 3 s
+const _openDrawer = openDrawer;
+openDrawer = (type, key) => {
+  _openDrawer(type, key);
+  if ((type === "email" || type === "domain") && state.drawer) state.drawer.frozen = true;
 };

@@ -77,6 +77,8 @@ const ICONS = {
   refresh: '<path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   logs: '<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
 };
 const icon = (k, cls = "") => `<svg viewBox="0 0 24 24" class="${cls}">${ICONS[k] || ""}</svg>`;
 
@@ -100,13 +102,14 @@ const MANAGE = [
   { id: "firewall", label: "Firewall", icon: "shield", cap: "firewall" },
   { id: "audit", label: "Registro", icon: "list", cap: "audit" },
   { id: "users", label: "Usuarios", icon: "user", cap: "users" },
+  { id: "mail", label: "Correo", icon: "mail", cap: "mail" },
 ];
 const secById = (id) => SECTIONS.find((s) => s.id === id) || MANAGE.find((s) => s.id === id);
 // permisos de la persona conectada (los aplica el servidor; aquí solo se adapta la interfaz)
 const perms = () => state.me?.perms || { role: "", view: [], manage: [] };
 const isAdmin = () => perms().role === "admin";
 const can = (cap) => perms().manage.includes(cap);
-const anyManage = () => perms().manage.some((c) => c !== "audit" && c !== "users");
+const anyManage = () => perms().manage.some((c) => !["audit", "users", "mail"].includes(c));
 const sees = (sec) => {
   const m = MANAGE.find((x) => x.id === sec);
   return m ? can(m.cap) : perms().view.includes(sec);
