@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import time
@@ -16,9 +17,11 @@ from pathlib import Path
 import httpx
 import yaml
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+import proxy
+import security
 from collector import Collector, summary
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
@@ -127,8 +130,59 @@ def agent_history(range: str = "1h"):  # noqa: A002
     return collector.get_history(range)
 
 
+if MODE == "agent" and TOKEN:
+    # Solo en agentes y solo con token: sin token cualquiera en la red podría pedir acciones.
+    @app.api_route("/api/agent/x/{path:path}", methods=["GET", "POST"], dependencies=[Depends(require_token)])
+    async def agent_exec(path: str, request: Request):
+        """El hub reenvía aquí las acciones para este nodo; se pasan al ejecutor local."""
+        return await proxy.forward(request, path, actor=request.headers.get("x-homelab-actor"))
+
+
 # --------------------------------------------------------------- hub API
+AUDITED_GETS = ("files/download",)
+
 if MODE == "hub":
+    @app.get("/api/me")
+    def me(request: Request):
+        who = security.identity(request)
+        return {**who, "auth": security.AUTH, "manage_local": proxy.executor_available()}
+
+    @app.get("/api/audit")
+    def audit_log(limit: int = 300, who: dict = Depends(security.require_admin)):
+        return security.read_audit(min(max(limit, 1), 2000))
+
+    @app.api_route("/api/nodes/{node_id}/x/{path:path}", methods=["GET", "POST"])
+    async def node_exec(node_id: str, path: str, request: Request, who: dict = Depends(security.require_admin)):
+        remote = None
+        if node_id != "local":
+            remote = remotes.get(node_id)
+            if not remote:
+                raise HTTPException(404, "nodo no encontrado")
+        actor = who.get("login") or "?"
+        audited = request.method == "POST" or path in AUDITED_GETS
+        if not audited:
+            return await proxy.forward(request, path, remote, actor)
+        params = dict(request.query_params)
+        if request.method == "POST" and "json" in (request.headers.get("content-type") or ""):
+            body = await request.body()
+            try:
+                params.update(json.loads(body or b"{}"))
+            except ValueError:
+                pass
+            status, content, ctype = await proxy.call(request, path, remote, actor, body)
+            detail = None
+            if status >= 300:
+                try:
+                    detail = json.loads(content).get("detail")
+                except (ValueError, AttributeError):
+                    detail = content[:200].decode(errors="replace")
+            security.audit(who, node_id, path, params, status, detail)
+            return Response(content, status_code=status, media_type=ctype)
+        # subidas y descargas: en streaming; se registra con el código de estado inicial
+        resp = await proxy.forward(request, path, remote, actor)
+        security.audit(who, node_id, path, params, resp.status_code)
+        return resp
+
     @app.get("/api/nodes")
     def nodes():
         out = [{"id": "local", "name": LOCAL_NAME or collector.static["hostname"], "local": True,
@@ -167,7 +221,7 @@ if MODE == "hub":
             except Exception as e:  # noqa: BLE001
                 return JSONResponse({"error": str(e)}, status_code=502)
 
-    @app.post("/api/reload")
+    @app.post("/api/reload", dependencies=[Depends(security.require_admin)])
     def reload_nodes():
         load_nodes()
         return {"nodes": list(remotes)}
@@ -186,7 +240,7 @@ if MODE == "hub":
     def index():
         # versiona los assets con su fecha de modificación para forzar recarga tras actualizar
         html = (STATIC / "index.html").read_text()
-        for name in ("app.js", "style.css"):
+        for name in ("app.js", "manage.js", "style.css"):
             v = int((STATIC / name).stat().st_mtime)
             html = html.replace(f"/static/{name}\"", f"/static/{name}?v={v}\"")
         return HTMLResponse(html)

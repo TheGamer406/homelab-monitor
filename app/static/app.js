@@ -59,6 +59,24 @@ const ICONS = {
   temp: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',
   gpu: '<rect x="2" y="7" width="20" height="11" rx="2"/><circle cx="8" cy="12.5" r="2.5"/><circle cx="16" cy="12.5" r="2.5"/><path d="M6 18v3"/>',
   memory: '<rect x="3" y="7" width="18" height="10" rx="1.5"/><path d="M7 7v10M11 7v10M15 7v10M3 20h18"/>',
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+  cog: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  play: '<path d="m6 4 14 8-14 8z"/>',
+  stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+  restart: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  refresh: '<path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  logs: '<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
 };
 const icon = (k, cls = "") => `<svg viewBox="0 0 24 24" class="${cls}">${ICONS[k] || ""}</svg>`;
 
@@ -75,7 +93,15 @@ const SECTIONS = [
   { id: "hardware", label: "Hardware", icon: "hardware" },
 ];
 SECTIONS.forEach((s, i) => (s.key = String((i + 1) % 10)));
-const secById = (id) => SECTIONS.find((s) => s.id === id);
+// Secciones de gestión (solo admins). manage.js añade sus páginas.
+const MANAGE = [
+  { id: "files", label: "Archivos", icon: "folder" },
+  { id: "services", label: "Servicios", icon: "cog" },
+  { id: "firewall", label: "Firewall", icon: "shield" },
+  { id: "audit", label: "Registro", icon: "list" },
+];
+const secById = (id) => SECTIONS.find((s) => s.id === id) || MANAGE.find((s) => s.id === id);
+const isAdmin = () => state.me?.role === "admin";
 
 // ----------------------------------------------------------------- estado
 const saved = JSON.parse(localStorage.getItem("hm-prefs") || "{}");
@@ -105,6 +131,8 @@ const state = {
     tailscale: { k: "online", d: -1 },
   }, saved.sort || {}),
   timers: [],
+  me: null,
+  exec: null,
 };
 const savePrefs = () => localStorage.setItem("hm-prefs", JSON.stringify({ range: state.range, cGroup: state.cGroup, sort: state.sort }));
 
@@ -121,12 +149,13 @@ function beat(ok) {
   $("#lastUpdate").textContent = ok ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "sin conexión";
 }
 
-function toast(msg) {
+function toast(msg, err = false) {
   const t = $("#toast");
   t.textContent = msg;
+  t.classList.toggle("err", err);
   t.classList.add("show");
   clearTimeout(t._h);
-  t._h = setTimeout(() => t.classList.remove("show"), 1600);
+  t._h = setTimeout(() => t.classList.remove("show"), err ? 5000 : 1800);
 }
 
 async function copyText(v) {
@@ -163,7 +192,7 @@ async function route() {
     window.scrollTo(0, 0);
     renderShell();
     loadNodes();
-    await Promise.all([refreshNode(), loadHistory()]);
+    await Promise.all([refreshNode(), loadHistory(), checkExecutor()]);
     state.timers.push(setInterval(refreshNode, 3000), setInterval(loadNodes, 10000),
       setInterval(() => state.range === "24h" && loadHistory(), 60000));
   } else {
@@ -173,6 +202,19 @@ async function route() {
   }
 }
 window.addEventListener("hashchange", route);
+
+async function checkExecutor() {
+  if (!isAdmin()) { state.exec = null; return; }
+  const id = state.nodeId;
+  try {
+    const r = await fetch(`/api/nodes/${enc(id)}/x/ping`, { cache: "no-store" });
+    const d = await r.json();
+    if (id !== state.nodeId) return;
+    state.exec = r.ok ? { ok: true, ...d } : { ok: false, error: d.detail };
+  } catch (e) { state.exec = { ok: false, error: e.message }; }
+  renderSidebar();
+  if (LOADERS[state.sec] && !state.exec.ok) LOADERS[state.sec]();
+}
 
 async function loadNodes() {
   try { state.nodes = await api("/api/nodes"); beat(true); } catch { beat(false); }
@@ -212,7 +254,11 @@ function renderSidebar() {
   $("#menu").innerHTML = SECTIONS.map((x) => {
     const b = badges[x.id];
     return `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span>${b ? `<span class="badge ${b[1]}">${b[0]}</span>` : `<span class="key">${x.key}</span>`}</a>`;
-  }).join("");
+  }).join("") + (!isAdmin() ? "" : `<div class="side-label">Gestión ${state.exec ? `<span class="badge ${state.exec.ok ? "" : "warn"}" title="${state.exec.ok ? "Ejecutor activo" : esc(state.exec.error || "")}">${state.exec.ok ? "activa" : "inactiva"}</span>` : ""}</div>` +
+    MANAGE.map((x) => `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span></a>`).join(""));
+  const me = state.me;
+  $("#who").innerHTML = !me ? "" : `${icon("user")}<span class="lbl">${esc(me.name || me.login || "Invitado")}</span><span class="badge ${me.role === "admin" ? "ok" : ""}">${me.role === "admin" ? "admin" : "lectura"}</span>`;
+  $("#who").title = me?.login ? `${me.login}${me.role === "admin" ? "" : " · sin permiso de gestión"}` : "Sin identidad de Tailscale: solo lectura";
 }
 
 function renderTop() {
@@ -328,8 +374,11 @@ function renderShell() {
   const tpl = SHELLS[state.sec];
   $("#view").innerHTML = tpl ? tpl() : "";
   bindShell();
+  if (LOADERS[state.sec]) { LOADERS[state.sec](); return; }
   if (!state.snap) $("#view").insertAdjacentHTML("beforeend", `<div class="empty" id="loading">Cargando…</div>`);
 }
+// páginas que no dependen del snapshot (las rellena manage.js)
+const LOADERS = {};
 
 function update() {
   const s = state.snap;
@@ -968,7 +1017,7 @@ function closePalette() { $("#palette").hidden = true; }
 function filterPalette() {
   const q = $("#paletteInput").value.trim().toLowerCase();
   let list;
-  if (!q) list = pal.items.filter((x) => x.g === "Secciones" || x.g === "Alertas" || x.g === "Nodos" || x.g === "Direcciones");
+  if (!q) list = pal.items.filter((x) => x.g === "Secciones" || x.g === "Gestión" || x.g === "Alertas" || x.g === "Nodos" || x.g === "Direcciones");
   else {
     const toks = q.split(/\s+/);
     list = pal.items.map((x) => {
@@ -1054,7 +1103,7 @@ document.addEventListener("keydown", (e) => {
     else if (typing) document.activeElement.blur();
     return;
   }
-  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$("#palette").hidden) return;
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$("#palette").hidden || !$("#modal").hidden) return;
   if (e.key === "/") { e.preventDefault(); openPalette(); return; }
   if (e.key.toLowerCase() === "p" && state.nodeId) { togglePause(); return; }
   if (e.key === "f" && $("[data-filter]")) { e.preventDefault(); $("[data-filter]").focus(); return; }
@@ -1201,4 +1250,8 @@ function sparkline(cv, vals, colorVar, fixedMax = null, axis = false) {
 }
 
 window.addEventListener("resize", () => { drawCharts(); if (state.sec === "overview") update(); });
-route();
+// se arranca cuando todos los scripts (incluido manage.js) están cargados
+window.addEventListener("DOMContentLoaded", async () => {
+  try { state.me = await api("/api/me"); } catch { state.me = null; }
+  route();
+});

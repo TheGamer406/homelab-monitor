@@ -10,7 +10,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
  && apt-get purge -y gcc libc6-dev && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 COPY app/ .
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
-  CMD python -c "import os,urllib.request;urllib.request.urlopen(f'http://{os.environ[\"BIND\"]}:{os.environ[\"PORT\"]}/api/health',timeout=4)"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD python /app/healthcheck.py
 
-CMD ["sh", "-c", "exec uvicorn main:app --host \"$BIND\" --port \"$PORT\" --no-access-log --proxy-headers"]
+CMD ["sh", "/app/start.sh"]

@@ -1,5 +1,8 @@
 # HUB: el dashboard. Escucha solo en 127.0.0.1 y se publica por HTTPS
 # únicamente dentro del tailnet con `tailscale serve` (ver scripts/tailscale-serve.sh).
+#
+#   docker compose up -d --build                    -> solo monitor (lectura)
+#   docker compose --profile manage up -d --build   -> monitor + ejecutor (gestión)
 services:
   monitor:
     build: .
@@ -19,6 +22,8 @@ services:
       INTERVAL: 3
       AGENT_TOKEN: ${AGENT_TOKEN:-}
       PUBLIC_IP_LOOKUP: ${PUBLIC_IP_LOOKUP:-true}
+      ADMINS: ${ADMINS:-}          # logins de Tailscale con permiso de gestión (vacío = dueño del nodo)
+      AUTH: ${AUTH:-tailscale}     # "none" = todos admin (solo en redes de total confianza)
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: utility
     volumes:
@@ -26,7 +31,38 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/run/tailscale:/var/run/tailscale
       - ./config:/config:ro
+      - ./data:/data                    # registro de auditoría
+      - homelab-run:/run/homelab        # socket del ejecutor (si está activo)
     mem_limit: 256m
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "2" }
+
+  # EJECUTOR: hace los cambios (contenedores, archivos, servicios, firewall).
+  # Es privilegiado (equivale a root en el host), por eso:
+  #   - solo arranca con --profile manage
+  #   - no tiene red: solo habla por un socket unix con el monitor
+  #   - solo acepta operaciones concretas y validadas; el monitor comprueba permisos y registra todo
+  executor:
+    build: .
+    image: homelab-monitor:latest
+    container_name: homelab-executor
+    profiles: [manage]
+    restart: unless-stopped
+    network_mode: none
+    pid: host            # nsenter -t 1 para ejecutar ufw/systemctl del host
+    privileged: true
+    environment:
+      MODE: executor
+      FILE_ROOTS: ${FILE_ROOTS:-/home,/srv,/mnt,/media}   # carpetas visibles en el gestor de archivos
+    volumes:
+      - /:/host:rw,rslave
+      - /var/run/docker.sock:/var/run/docker.sock
+      - homelab-run:/run/homelab
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+volumes:
+  homelab-run:

@@ -1,6 +1,8 @@
 # AGENTE: para otros nodos del homelab. Solo expone la API (sin UI) en la IP
 # de Tailscale del nodo, protegida con AGENT_TOKEN. El hub lo consulta.
 #   AGENT_TOKEN=... TS_IP=$(tailscale ip -4) docker compose -f docker-compose.agent.yml up -d --build
+# Con gestión (ejecutor) en este nodo:
+#   ... docker compose -f docker-compose.agent.yml --profile manage up -d --build
 services:
   agent:
     build: .
@@ -10,9 +12,9 @@ services:
     network_mode: host
     pid: host
     cgroup: host
+    runtime: ${DOCKER_RUNTIME:-runc}   # DOCKER_RUNTIME=nvidia si el nodo tiene GPU NVIDIA
     cap_add: [SYS_PTRACE]
     security_opt: ["apparmor=unconfined"]  # AppArmor de docker bloquea leer /proc/<pid>/fd del host
-    # runtime: nvidia   # descomenta si el nodo tiene GPU NVIDIA
     environment:
       MODE: agent
       BIND: ${TS_IP:?pon TS_IP con la IP de tailscale del nodo (tailscale ip -4)}
@@ -25,7 +27,32 @@ services:
       - /:/hostfs:ro,rslave
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/run/tailscale:/var/run/tailscale
+      - homelab-run:/run/homelab
     mem_limit: 192m
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "2" }
+
+  executor:
+    build: .
+    image: homelab-monitor:latest
+    container_name: homelab-executor
+    profiles: [manage]
+    restart: unless-stopped
+    network_mode: none
+    pid: host
+    privileged: true
+    environment:
+      MODE: executor
+      FILE_ROOTS: ${FILE_ROOTS:-/home,/srv,/mnt,/media}
+    volumes:
+      - /:/host:rw,rslave
+      - /var/run/docker.sock:/var/run/docker.sock
+      - homelab-run:/run/homelab
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+volumes:
+  homelab-run:

@@ -28,6 +28,7 @@
     <nav class="menu" id="menu"></nav>
 
     <div class="side-foot">
+      <div class="nav-item who" id="who"></div>
       <button class="live" id="liveBtn" type="button" title="Pausar / reanudar actualización (P)">
         <span id="pulse" class="pulse"></span>
         <span id="liveTxt">En vivo</span>
@@ -71,8 +72,18 @@
   </div>
 </div>
 
+<!-- Diálogo de confirmación / entrada -->
+<div class="modal-wrap" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3 id="modalTitle"></h3>
+    <div id="modalBody"></div>
+    <div class="modal-actions"><button class="btn" id="modalCancel" type="button">Cancelar</button><button class="btn primary" id="modalOk" type="button">Aceptar</button></div>
+  </div>
+</div>
+
 <div id="tooltip" class="tooltip"></div>
 <div id="toast" class="toast"></div>
 <script src="/static/app.js"></script>
+<script src="/static/manage.js"></script>
 </body>
 </html>
