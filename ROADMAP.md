@@ -40,10 +40,10 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Subir (arrastrar y soltar, con progreso), descargar, crear carpeta, renombrar, borrar
 - [x] Protección contra salirse de las carpetas (rutas, symlinks); dueño heredado de la carpeta
 
-## Fase 4 — Servicios (systemd) ⏳
-- [ ] Lista de servicios con estado y filtro
-- [ ] Iniciar / parar / reiniciar / habilitar / deshabilitar, con lista de servicios protegidos
-- [ ] Logs de journald por servicio
+## Fase 4 — Servicios (systemd) ✅
+- [x] Lista de servicios con estado y filtro
+- [x] Iniciar / parar / reiniciar / habilitar / deshabilitar, con lista de servicios protegidos
+- [x] Logs de journald por servicio
 
 ## Fase 5 — Firewall ⏳ (primera versión)
 - [ ] Estado de ufw y reglas

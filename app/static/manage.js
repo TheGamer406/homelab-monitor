@@ -405,3 +405,133 @@ function xhrUpload(file, dir, overwrite, node, onProgress) {
     x.send(file);
   });
 }
+
+// --------------------------------------------------------------- servicios
+const svc = { list: null, detail: {}, filter: "", state: "running", logs: "" };
+const svcDot = (x) => (x.active === "failed" ? "crit" : x.active === "active" ? "ok" : x.active === "activating" || x.active === "reloading" ? "warn" : "idle");
+const SVC_STATE_ES = { active: "activo", inactive: "inactivo", failed: "falló", activating: "arrancando", deactivating: "parando", reloading: "recargando" };
+const SVC_ENABLED_ES = { enabled: "al arrancar", disabled: "manual", static: "estático", masked: "bloqueado", indirect: "indirecto", generated: "generado", "enabled-runtime": "esta sesión", alias: "alias" };
+
+Object.assign(SHELLS, {
+  services: () => `
+    <div class="page-head"><div><h1>Servicios</h1><p id="svcSum">Servicios de systemd del servidor.</p></div>
+      <button class="btn" id="svcReload">${icon("refresh")} Actualizar</button></div>
+    <div id="svcBody"></div>`,
+});
+
+LOADERS.services = async () => {
+  $("#svcReload").onclick = () => { svc.list = null; LOADERS.services(); };
+  const blocked = manageBlocked() || needsHost();
+  if (blocked) { $("#svcBody").innerHTML = blocked; return; }
+  if (!svc.list || svc.node !== state.nodeId) {
+    $("#svcBody").innerHTML = `<div class="empty">Cargando servicios…</div>`;
+    try { svc.list = (await apiX("systemd/list")).services; svc.node = state.nodeId; } catch (e) {
+      $("#svcBody").innerHTML = `<div class="notice crit">${icon("warn")}<div>${esc(e.message)}</div></div>`; return;
+    }
+  }
+  renderServices();
+  const ref = parseHash().ref;
+  if (ref) openDrawer("service", ref);
+};
+
+function renderServices() {
+  const all = svc.list;
+  const counts = { running: all.filter((x) => x.active === "active").length, failed: all.filter((x) => x.active === "failed").length,
+    enabled: all.filter((x) => x.enabled === "enabled").length, all: all.length };
+  $("#svcSum").textContent = `${counts.running} activos · ${counts.failed} con fallo · ${counts.all} en total`;
+  const q = svc.filter.toLowerCase();
+  let items = all.filter((x) => svc.state === "all" || (svc.state === "running" ? x.active === "active" : svc.state === "failed" ? x.active === "failed" : x.enabled === "enabled"));
+  items = items.filter((x) => match(q, x.unit, x.description));
+  $("#svcBody").innerHTML = `
+    ${counts.failed ? `<div class="notice crit">${icon("warn")}<div><b>${counts.failed} servicio${counts.failed > 1 ? "s" : ""} con fallo:</b> ${all.filter((x) => x.active === "failed").map((x) => `<span class="link" data-open="service:${esc(x.unit)}">${esc(x.unit.replace(/\.service$/, ""))}</span>`).join(", ")}</div></div>` : ""}
+    <div class="toolbar">
+      <label class="search">${icon("search")}<input type="search" id="svcFilter" placeholder="Nombre o descripción…" value="${esc(svc.filter)}"></label>
+      ${seg("svcState", [["running", `Activos<span class="n">${counts.running}</span>`], ["failed", `Con fallo<span class="n">${counts.failed}</span>`], ["enabled", `Al arrancar<span class="n">${counts.enabled}</span>`], ["all", `Todos<span class="n">${counts.all}</span>`]], svc.state)}
+    </div>
+    <div class="card table-wrap"><table class="tbl"><thead><tr><th>Servicio</th><th>Estado</th><th class="hide-sm">Inicio</th><th class="hide-sm">Descripción</th><th class="chev"></th></tr></thead><tbody>
+    ${items.map((x) => `<tr data-open="service:${esc(x.unit)}">
+      <td><span class="name">${esc(x.unit.replace(/\.service$/, ""))}</span>${x.protected ? ` <span class="tag" title="${x.protected === "all" ? "Protegido: no se puede tocar desde el panel" : "Se puede reiniciar pero no parar"}">${icon("shield").replace("<svg", '<svg width="11" height="11" style="vertical-align:-1px"')}</span>` : ""}</td>
+      <td><span class="state"><span class="dot ${svcDot(x)}"></span>${esc(SVC_STATE_ES[x.active] || x.active)} <span class="dim">· ${esc(x.sub)}</span></span></td>
+      <td class="hide-sm dim">${esc(SVC_ENABLED_ES[x.enabled] || x.enabled || "—")}</td>
+      <td class="hide-sm muted trunc" style="max-width:380px">${esc(x.description)}</td>
+      <td class="chev">${icon("chev").replace("<svg", '<svg width="14" height="14"')}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Sin resultados</td></tr>`}
+    </tbody></table></div>`;
+  $("#svcFilter").oninput = (e) => { svc.filter = e.target.value; const pos = e.target.selectionStart; renderServices(); const f = $("#svcFilter"); f.focus(); f.setSelectionRange(pos, pos); };
+  $("#svcState").onclick = (e) => { const b = e.target.closest("button"); if (b) { svc.state = b.dataset.v; renderServices(); } };
+}
+
+DRAWERS.service = (_s, key) => {
+  const x = svc.list?.find((u) => u.unit === key) || { unit: key, active: "?", sub: "", description: "" };
+  const d = svc.detail[key];
+  const tab = state.drawer?.tab || "info";
+  const p = x.protected;
+  const b = (op, label, ic, cls = "", dis = false) => `<button class="btn sm ${cls}" data-sact="${op}" ${dis ? "disabled" : ""}>${icon(ic)} ${label}</button>`;
+  const on = x.active === "active";
+  const actions = p === "all"
+    ? `<div class="notice">${icon("shield")}<div>Servicio protegido: tocarlo desde aquí podría dejarte sin acceso al servidor o al panel.</div></div>`
+    : `<div class="btn-row" style="margin-bottom:14px">
+        ${!on ? b("start", "Iniciar", "play", "ok") : ""}${b("restart", "Reiniciar", "restart")}
+        ${on ? b("stop", "Parar", "stop", "danger", p === "stop") : ""}
+        ${x.enabled === "enabled" ? b("disable", "Quitar del arranque", "pause", "", p === "stop") : x.enabled === "disabled" ? b("enable", "Iniciar al arrancar", "play") : ""}
+      </div>${p === "stop" ? `<p class="dim" style="font-size:12px;margin:-6px 0 12px">Este servicio no se puede parar desde el panel para que no pierdas el acceso.</p>` : ""}`;
+  const tabs = `<div class="tabs"><button data-dtab="info" class="${tab === "info" ? "on" : ""}">Detalles</button><button data-dtab="logs" class="${tab === "logs" ? "on" : ""}">Logs (journal)</button></div>`;
+  const title = `<h3><span class="dot ${svcDot(x)}"></span>${esc(x.unit.replace(/\.service$/, ""))}</h3><div class="sub">${esc(x.description)}</div>`;
+  if (tab === "logs") {
+    return { title, body: actions + tabs + `<div class="toolbar"><button class="btn sm" id="svcLogsReload">${icon("refresh")} Actualizar</button><button class="btn sm ghost" id="svcLogsCopy">Copiar</button></div><div class="logbox" id="svcLogBox">Cargando…</div>`,
+      after: () => loadServiceLogs(key) };
+  }
+  const mem = d?.MemoryCurrent && /^\d+$/.test(d.MemoryCurrent) ? fmtBytes(+d.MemoryCurrent) : "—";
+  const cpu = d?.CPUUsageNSec && /^\d+$/.test(d.CPUUsageNSec) ? fmtDur(+d.CPUUsageNSec / 1e9) : "—";
+  return { title, body: actions + tabs + `<div class="card"><dl class="kv">
+      <dt>Estado</dt><dd>${esc(SVC_STATE_ES[x.active] || x.active)} · ${esc(x.sub)}</dd>
+      <dt>Al arrancar</dt><dd>${esc(SVC_ENABLED_ES[x.enabled] || x.enabled || "—")}</dd>
+      <dt>PID</dt><dd>${d?.MainPID && d.MainPID !== "0" ? esc(d.MainPID) : "—"}</dd>
+      <dt>Desde</dt><dd>${esc(d?.ActiveEnterTimestamp || "—")}</dd>
+      <dt>Memoria</dt><dd>${mem}</dd><dt>Tiempo de CPU</dt><dd>${cpu}</dd>
+      <dt>Reinicios</dt><dd>${esc(d?.NRestarts || "—")}</dd>
+      <dt>Usuario</dt><dd>${esc(d?.User || "root")}</dd>
+      <dt>Archivo</dt><dd>${d?.FragmentPath ? copy(d.FragmentPath) : "—"}</dd>
+    </dl></div>
+    <div class="card"><div class="card-title">Comandos útiles</div>
+      <div class="row"><span>Estado</span>${copy(`systemctl status ${x.unit}`)}</div>
+      <div class="row"><span>Logs</span>${copy(`journalctl -u ${x.unit} -f`)}</div></div>`,
+    after: () => { if (!d) loadServiceDetail(key); } };
+};
+
+async function loadServiceDetail(unit) {
+  try { svc.detail[unit] = await apiX(`systemd/status?unit=${enc(unit)}`); } catch { svc.detail[unit] = {}; }
+  if (state.drawer?.type === "service" && state.drawer.key === unit) renderDrawer();
+}
+
+async function loadServiceLogs(unit) {
+  const box = $("#svcLogBox");
+  let text;
+  try { text = await apiX(`systemd/logs?unit=${enc(unit)}&lines=400`); } catch (e) { text = `Error: ${e.message}`; }
+  svc.logs = text;
+  if (!box) return;
+  box.innerHTML = esc(text).split("\n").map((l) => /\b(error|failed|fatal|denied)\b/i.test(l) ? `<span class="err">${l}</span>` : l).join("\n") || '<span class="ts">Sin entradas.</span>';
+  box.scrollTop = box.scrollHeight;
+  $("#svcLogsReload").onclick = () => loadServiceLogs(unit);
+  $("#svcLogsCopy").onclick = () => copyText(svc.logs);
+}
+
+const SVC_CONFIRM = {
+  stop: ["Parar", true, "El servicio dejará de funcionar hasta que lo inicies o reinicies el servidor."],
+  restart: ["Reiniciar", false, "Estará unos segundos sin responder."],
+  disable: ["Quitar del arranque", true, "Seguirá funcionando ahora, pero no arrancará al reiniciar el servidor."],
+};
+const SVC_DONE = { start: "Iniciado", stop: "Parado", restart: "Reiniciado", enable: "Activado al arrancar", disable: "Quitado del arranque" };
+
+$("#drawer").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-sact]");
+  if (!b || state.drawer?.type !== "service") return;
+  const unit = state.drawer.key, op = b.dataset.sact, c = SVC_CONFIRM[op];
+  if (c && !(await dialog({ title: `${c[0]} ${unit.replace(/\.service$/, "")}`, body: `<p>${c[2]}</p>`, ok: c[0], danger: c[1] }))) return;
+  $$("[data-sact]").forEach((x) => (x.disabled = true));
+  await act(`${SVC_DONE[op]}: ${unit}`, () => apiX("systemd/action", { method: "POST", body: { unit, op } }));
+  try { svc.list = (await apiX("systemd/list")).services; } catch { /* */ }
+  delete svc.detail[unit];
+  if (state.sec === "services") renderServices();
+  $("#drawerBody").dataset.k = "";
+  renderDrawer();
+});
