@@ -140,6 +140,7 @@ if MODE == "agent" and TOKEN:
 
 # --------------------------------------------------------------- hub API
 AUDITED_GETS = ("files/download",)
+NOT_AUDITED = ("fw/preview",)  # solo calcula el comando, no cambia nada
 
 if MODE == "hub":
     @app.get("/api/me")
@@ -159,7 +160,7 @@ if MODE == "hub":
             if not remote:
                 raise HTTPException(404, "nodo no encontrado")
         actor = who.get("login") or "?"
-        audited = request.method == "POST" or path in AUDITED_GETS
+        audited = (request.method == "POST" and path not in NOT_AUDITED) or path in AUDITED_GETS
         if not audited:
             return await proxy.forward(request, path, remote, actor)
         params = dict(request.query_params)

@@ -45,12 +45,12 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Iniciar / parar / reiniciar / habilitar / deshabilitar, con lista de servicios protegidos
 - [x] Logs de journald por servicio
 
-## Fase 5 — Firewall ⏳ (primera versión)
-- [ ] Estado de ufw y reglas
-- [ ] **Mapa de exposición**: por puerto, si está abierto a internet, a la LAN, solo Tailscale o local,
+## Fase 5 — Firewall ✅ (primera versión)
+- [x] Estado de ufw y reglas
+- [x] **Mapa de exposición**: por puerto, si está abierto a internet, a la LAN, solo Tailscale o local,
       cruzando puertos en escucha + reglas ufw + puertos publicados por Docker
-- [ ] Aviso de puertos de Docker que se saltan ufw y cómo cerrarlos
-- [ ] Abrir puerto (a todos / solo Tailscale / desde una red) y borrar reglas, con barandillas
+- [x] Aviso de puertos de Docker que se saltan ufw y cómo cerrarlos
+- [x] Abrir puerto (a todos / solo Tailscale / desde una red) y borrar reglas, con barandillas
 
 ## Fase 6 — Próximo ⏳
 - [ ] Firewall: reglas en la cadena `DOCKER-USER` (persistentes) para cerrar puertos de Docker sin tocar el compose

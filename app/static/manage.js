@@ -535,3 +535,211 @@ $("#drawer").addEventListener("click", async (e) => {
   $("#drawerBody").dataset.k = "";
   renderDrawer();
 });
+
+// ---------------------------------------------------------------- firewall
+const fw = { data: null, filter: "", expo: "exposed" };
+const isTsIp = (ip) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip) || /^fd7a:115c:a1e0:/i.test(ip);
+const EXPO = {
+  internet: ["Internet", "internet"], lan: ["Red local", "lan"], tailscale: ["Solo Tailscale", "tailscale"],
+  blocked: ["Bloqueado", "blocked"], local: ["Solo local", "local"],
+};
+
+// ¿Desde dónde se puede llegar a cada puerto? Cruza puertos en escucha + reglas ufw + Docker.
+function exposure(s, f) {
+  const ifIps = s.network.interfaces.flatMap((i) => i.ips.map((x) => x.split("/")[0]));
+  const publicDirect = !!s.network.public_ip && ifIps.includes(s.network.public_ip);
+  const outside = publicDirect ? "internet" : "lan";
+  const owners = portOwners(s);
+  const dockerUser = (f.docker_user || []).length > 0;
+  const rules = (f.rules || []).filter((r) => r.direction === "IN");
+  const parse = (to) => {
+    let iface = null;
+    if (to.includes(" on ")) [to, iface] = to.split(" on ");
+    if (/^anywhere/i.test(to)) return { ports: null, proto: null, iface };
+    const [spec, proto] = to.split("/");
+    const ports = new Set();
+    spec.split(",").forEach((it) => {
+      const [a, b] = it.split(":").map(Number);
+      if (b) for (let p = a; p <= b && p - a < 70000; p++) ports.add(p); else if (a) ports.add(a);
+    });
+    return { ports, proto: proto || null, iface };
+  };
+  const rulesFor = (port, proto) => rules.filter((r) => {
+    const p = parse(r.to);
+    return (!p.ports || p.ports.has(port)) && (!p.proto || p.proto === proto);
+  }).map((r) => ({ ...r, iface: parse(r.to).iface }));
+
+  return (s.network.listening || []).map((p) => {
+    const ctr = owners[`${p.proto}:${p.port}`];
+    const docker = !!ctr || p.process === "docker-proxy";
+    const base = { ...p, service: ctr || p.process || "?", docker, ctr };
+    if (p.scope === "local") return { ...base, level: "local", why: "Escucha solo en 127.0.0.1" };
+    if (p.addrs.every(isTsIp)) return { ...base, level: "tailscale", why: "Escucha solo en la IP de Tailscale" };
+    if (docker) {
+      return { ...base, level: outside, why: `Publicado por Docker: se salta ufw${dockerUser ? " (hay reglas en DOCKER-USER, revísalas)" : ""}`, fixDocker: true };
+    }
+    if (!f.active) return { ...base, level: outside, why: "ufw está desactivado" };
+    const rs = rulesFor(p.port, p.proto);
+    const allowAll = rs.find((r) => r.action !== "DENY" && r.action !== "REJECT" && /^anywhere/i.test(r.from) && r.iface !== "tailscale0");
+    const deny = rs.find((r) => (r.action === "DENY" || r.action === "REJECT") && /^anywhere/i.test(r.from) && !r.iface);
+    const allowSome = rs.find((r) => r.action !== "DENY" && r.action !== "REJECT" && !/^anywhere/i.test(r.from));
+    const allowTs = rs.find((r) => r.action !== "DENY" && r.iface === "tailscale0");
+    const defIn = f.defaults?.incoming || "deny";
+    // ufw evalúa en orden: la primera regla que coincide gana
+    const first = rs[0];
+    if (first && first === deny) return { ...base, level: allowTs ? "tailscale" : "blocked", why: `Regla #${first.num} lo deniega`, rule: first };
+    if (allowAll) return { ...base, level: outside, why: `Regla #${allowAll.num} lo permite desde cualquier sitio`, rule: allowAll };
+    if (allowSome) return { ...base, level: "lan", why: `Regla #${allowSome.num}: solo desde ${allowSome.from}`, rule: allowSome };
+    if (allowTs) return { ...base, level: "tailscale", why: `Regla #${allowTs.num}: solo por Tailscale`, rule: allowTs };
+    if (defIn === "allow") return { ...base, level: outside, why: "La política por defecto de ufw permite entrar" };
+    return { ...base, level: "blocked", why: "Ninguna regla lo permite (política por defecto: denegar)" };
+  });
+}
+
+Object.assign(SHELLS, {
+  firewall: () => `
+    <div class="page-head"><div><h1>Firewall</h1><p id="fwSum">Qué puertos se pueden alcanzar y desde dónde.</p></div>
+      <div class="btn-row"><button class="btn" id="fwReload">${icon("refresh")} Actualizar</button><button class="btn primary" id="fwAdd">${icon("plus")} Nueva regla</button></div></div>
+    <div id="fwBody"></div>`,
+});
+
+LOADERS.firewall = async () => {
+  $("#fwReload").onclick = LOADERS.firewall;
+  $("#fwAdd").onclick = () => fwRuleDialog();
+  const blocked = manageBlocked() || needsHost();
+  if (blocked) { $("#fwBody").innerHTML = blocked; $("#fwAdd").disabled = true; return; }
+  try { fw.data = await apiX("fw/status"); } catch (e) {
+    $("#fwBody").innerHTML = `<div class="notice crit">${icon("warn")}<div>${esc(e.message)}</div></div>`; return;
+  }
+  if (!state.snap) await refreshNode(true);
+  renderFirewall();
+};
+
+function renderFirewall() {
+  const f = fw.data, s = state.snap;
+  const ex = exposure(s, f);
+  const n = (lvl) => ex.filter((x) => x.level === lvl).length;
+  const ifIps = s.network.interfaces.flatMap((i) => i.ips.map((x) => x.split("/")[0]));
+  const publicDirect = !!s.network.public_ip && ifIps.includes(s.network.public_ip);
+  const dockerOpen = ex.filter((x) => x.fixDocker && (x.level === "internet" || x.level === "lan"));
+  $("#fwSum").textContent = `ufw ${f.active ? "activo" : "desactivado"} · entrada por defecto: ${f.defaults?.incoming || "?"} · ${f.rules.length} reglas`;
+  const q = fw.filter.toLowerCase();
+  let rows = ex.filter((x) => fw.expo === "all" || (fw.expo === "exposed" ? ["internet", "lan"].includes(x.level) : x.level === fw.expo));
+  rows = rows.filter((x) => match(q, String(x.port), x.service, x.proto, x.why)).sort((a, b) => a.port - b.port);
+  $("#fwBody").innerHTML = `
+    ${!f.active ? `<div class="notice crit">${icon("warn")}<div><b>ufw está desactivado:</b> todo lo que escucha en todas las interfaces es accesible. Actívalo desde una terminal (permitiendo SSH antes): <code>sudo ufw allow OpenSSH && sudo ufw enable</code></div></div>` : ""}
+    ${publicDirect ? `<div class="notice warn">${icon("network")}<div><b>Este servidor tiene una IP pública directa (${esc(s.network.public_ip)}).</b> Lo que figure como <span class="expo internet">Internet</span> se puede alcanzar desde cualquier parte del mundo, sin router de por medio.</div></div>` : ""}
+    ${dockerOpen.length ? `<div class="notice warn">${icon("containers")}<div><b>${dockerOpen.length} puerto${dockerOpen.length > 1 ? "s" : ""} de Docker se salta${dockerOpen.length > 1 ? "n" : ""} ufw.</b> Docker añade sus reglas antes que ufw, así que aunque deniegues el puerto en ufw sigue abierto.
+      La forma segura de cerrarlos es publicarlos solo en local o en Tailscale en su <code>docker-compose.yml</code>. Pulsa “Cómo cerrarlo” en cada fila.</div></div>` : ""}
+    <div class="stat-cards">
+      <div class="stat-card ${n("internet") ? "crit" : "ok"}"><div class="l">Expuestos a internet</div><div class="v">${n("internet")}</div></div>
+      <div class="stat-card ${n("lan") ? "warn" : ""}"><div class="l">Solo red local / restringidos</div><div class="v">${n("lan")}</div></div>
+      <div class="stat-card"><div class="l">Solo Tailscale</div><div class="v">${n("tailscale")}</div></div>
+      <div class="stat-card ok"><div class="l">Bloqueados o locales</div><div class="v">${n("blocked") + n("local")}</div></div>
+    </div>
+    <div class="sec-title"><h2>Exposición por puerto</h2></div>
+    <div class="toolbar">
+      <label class="search">${icon("search")}<input type="search" id="fwFilter" placeholder="Puerto, servicio…" value="${esc(fw.filter)}"></label>
+      ${seg("fwExpo", [["exposed", `Expuestos<span class="n">${n("internet") + n("lan")}</span>`], ["tailscale", `Tailscale<span class="n">${n("tailscale")}</span>`], ["blocked", `Bloqueados<span class="n">${n("blocked")}</span>`], ["local", `Locales<span class="n">${n("local")}</span>`], ["all", `Todos<span class="n">${ex.length}</span>`]], fw.expo)}
+    </div>
+    <div class="card table-wrap"><table class="tbl"><thead><tr><th class="num">Puerto</th><th>Servicio</th><th>Accesible desde</th><th class="hide-sm">Por qué</th><th></th></tr></thead><tbody>
+      ${rows.map((x) => `<tr>
+        <td class="num"><span class="name">${x.port}</span><span class="dim">/${x.proto}</span></td>
+        <td>${x.ctr ? `<span class="tag c">${esc(x.ctr)}</span>` : esc(x.service)}</td>
+        <td><span class="expo ${EXPO[x.level][1]}">${EXPO[x.level][0]}</span></td>
+        <td class="hide-sm muted" style="font-size:12.5px">${esc(x.why)}</td>
+        <td class="num">${(f.ssh_ports || [22]).includes(x.port) && x.proto === "tcp" ? `<span class="dim" style="font-size:12px" title="Para no perder el acceso, SSH se gestiona desde la terminal">SSH</span>` : x.fixDocker && x.level !== "local" ? `<button class="btn sm" data-fw-docker="${x.proto}:${x.port}">Cómo cerrarlo</button>`
+          : x.rule && x.rule.action !== "DENY" && !x.rule.lifeline && ["internet", "lan"].includes(x.level) ? `<button class="btn sm" data-fw-ts="${x.proto}:${x.port}:${x.rule.num}">Solo Tailscale</button>`
+          : ["internet", "lan"].includes(x.level) && !x.docker ? `<button class="btn sm" data-fw-ts="${x.proto}:${x.port}:">Solo Tailscale</button>` : ""}</td>
+      </tr>`).join("") || `<tr><td colspan="5" class="empty">Nada en esta categoría 🎉</td></tr>`}
+    </tbody></table></div>
+    <div class="sec-title"><h2>Reglas de ufw</h2><span class="dim" style="font-size:12.5px">Se evalúan en orden: la primera que coincide gana</span></div>
+    <div class="card table-wrap"><table class="tbl"><thead><tr><th class="num">#</th><th>Destino</th><th>Acción</th><th>Desde</th><th class="hide-sm">Comentario</th><th></th></tr></thead><tbody>
+      ${f.rules.map((r) => `<tr>
+        <td class="num dim">${r.num}</td>
+        <td class="mono">${esc(r.to)}${r.v6 ? ' <span class="tag">v6</span>' : ""}</td>
+        <td><span class="tag ${r.action === "ALLOW" ? "ok" : r.action === "LIMIT" ? "" : "warn"}">${esc(r.action)} ${esc(r.direction)}</span></td>
+        <td class="mono muted">${esc(r.from)}</td>
+        <td class="hide-sm dim">${esc(r.comment || "")}</td>
+        <td class="num">${r.lifeline && r.action !== "DENY" ? `<span class="tag" title="Mantiene tu acceso por SSH o Tailscale">${icon("shield").replace("<svg", '<svg width="11" height="11" style="vertical-align:-1px"')} protegida</span>`
+          : `<button class="btn sm ghost icon-only" title="Borrar regla" data-fw-del="${r.num}">${icon("trash")}</button>`}</td>
+      </tr>`).join("") || `<tr><td colspan="6" class="empty">${f.active ? "Sin reglas" : "ufw desactivado"}</td></tr>`}
+    </tbody></table></div>
+    ${f.docker_user.length ? `<div class="sec-title"><h2>Cadena DOCKER-USER</h2></div><div class="logbox">${f.docker_user.map(esc).join("\n")}</div>` : ""}`;
+  $("#fwFilter").oninput = (e) => { fw.filter = e.target.value; const pos = e.target.selectionStart; renderFirewall(); const i = $("#fwFilter"); i.focus(); i.setSelectionRange(pos, pos); };
+  $("#fwExpo").onclick = (e) => { const b = e.target.closest("button"); if (b) { fw.expo = b.dataset.v; renderFirewall(); } };
+  $("#fwBody").onclick = async (e) => {
+    const del = e.target.closest("[data-fw-del]"), ts = e.target.closest("[data-fw-ts]"), dk = e.target.closest("[data-fw-docker]");
+    if (del) {
+      const r = f.rules.find((x) => x.num === +del.dataset.fwDel);
+      if (await dialog({ title: `¿Borrar la regla #${r.num}?`, danger: true, ok: "Borrar", body: `<p><code>${esc(r.raw)}</code></p><p>Si existe la misma regla para ${r.v6 ? "IPv4" : "IPv6"}, también se borra.</p>` })
+        && await fwDelete(r)) LOADERS.firewall();
+    } else if (ts) {
+      const [proto, port, num] = ts.dataset.fwTs.split(":");
+      const r = num ? f.rules.find((x) => x.num === +num) : null;
+      const ok = await dialog({ title: `Dejar ${port}/${proto} solo para Tailscale`, ok: "Aplicar",
+        body: `<p>Se añade una regla que permite <code>${port}/${proto}</code> solo por la interfaz <code>tailscale0</code>${r ? ` y se borra la regla #${r.num} (<code>${esc(r.raw)}</code>) que lo abre a todos` : ""}.</p><p>Quien lo use desde fuera del tailnet perderá el acceso.</p>` });
+      if (!ok) return;
+      const added = await act(`${port}/${proto} permitido por Tailscale`, () => apiX("fw/rule", { method: "POST", body: { port: +port, proto, source: "tailscale", comment: "solo tailscale" } }));
+      // la regla nueva va al final, así que el número de la vieja no cambia; aun así se verifica con raw
+      if (added && r) await fwDelete(r);
+      LOADERS.firewall();
+    } else if (dk) {
+      const [proto, port] = dk.dataset.fwDocker.split(":");
+      const x = exposure(state.snap, f).find((y) => y.proto === proto && String(y.port) === port);
+      const ts4 = (state.snap.network.tailscale?.ips || []).find((i) => i.includes("."));
+      const c = state.snap.containers.items.find((i) => i.name === x.ctr);
+      const inner = c?.ports.find((pp) => pp.match(/(\d+)→/)?.[1] === port)?.match(/→(\d+)/)?.[1] || port;
+      dialog({ title: `Cerrar ${port}/${proto}${x.ctr ? ` (${x.ctr})` : ""}`, ok: "Entendido",
+        body: `<p>Docker se salta ufw, así que hay que cambiar <b>dónde publica</b> el puerto. En el <code>docker-compose.yml</code>${c?.project ? ` del proyecto <code>${esc(c.project)}</code>` : ""}, cambia:</p>
+          <p><code>- "${port}:${inner}"</code></p><p>por una de estas:</p>
+          <p>Solo este servidor (detrás de un proxy o de <code>tailscale serve</code>):<br><code>- "127.0.0.1:${port}:${inner}"</code></p>
+          ${ts4 ? `<p>Solo por Tailscale:<br><code>- "${ts4}:${port}:${inner}"</code></p>` : ""}
+          <p>Después: <code>docker compose up -d</code> en esa carpeta.</p>` });
+    }
+  };
+}
+
+// Borra una regla y su gemela IPv6/IPv4 (ufw crea las dos al añadir una regla sin IP concreta).
+async function fwDelete(r) {
+  const twinOf = (x, rules) => rules.find((y) => y.v6 !== x.v6 && y.to === x.to && y.action === x.action && y.direction === x.direction
+    && y.from.replace(/\s*\(v6\)/, "") === x.from.replace(/\s*\(v6\)/, "") && (y.comment || "") === (x.comment || ""));
+  if (!await act(`Regla #${r.num} borrada`, () => apiX("fw/delete", { method: "POST", body: { num: r.num, raw: r.raw } }))) return false;
+  const fresh = await apiX("fw/status");
+  const twin = twinOf(r, fresh.rules);
+  if (twin && !(twin.lifeline && twin.action !== "DENY")) {
+    await act(`Regla gemela ${twin.v6 ? "IPv6" : "IPv4"} #${twin.num} borrada`, () => apiX("fw/delete", { method: "POST", body: { num: twin.num, raw: twin.raw } }));
+  }
+  return true;
+}
+
+async function fwRuleDialog() {
+  const body = `<div class="form-grid" style="margin-top:6px">
+      <label class="field">Puerto<input class="input" id="fwPort" type="number" min="1" max="65535" placeholder="8080"></label>
+      <label class="field">Protocolo<select class="input" id="fwProto"><option value="tcp">TCP</option><option value="udp">UDP</option><option value="any">Ambos</option></select></label>
+      <label class="field">Acción<select class="input" id="fwAction"><option value="allow">Permitir</option><option value="deny">Denegar</option><option value="limit">Limitar (anti fuerza bruta)</option></select></label>
+      <label class="field">Desde<select class="input" id="fwSource"><option value="tailscale">Solo Tailscale</option><option value="cidr">Una red / IP</option><option value="any">Cualquier sitio</option></select></label>
+      <label class="field" id="fwCidrWrap" style="display:none">Red o IP<input class="input" id="fwCidr" placeholder="192.168.1.0/24"></label>
+      <label class="field">Comentario<input class="input" id="fwComment" placeholder="opcional" maxlength="60"></label>
+    </div>
+    <p style="margin-top:14px">Comando que se ejecutará:</p><div class="cmd" id="fwPreview">—</div>
+    <p class="dim" style="font-size:12px;margin-top:10px">Recuerda: no afecta a puertos publicados por Docker.</p>`;
+  const p = dialog({ title: "Nueva regla de firewall", body, ok: "Aplicar regla" });
+  const val = () => ({ port: +$("#fwPort").value, proto: $("#fwProto").value, action: $("#fwAction").value,
+    source: $("#fwSource").value, cidr: $("#fwCidr").value || null, comment: $("#fwComment").value || null });
+  const prev = async () => {
+    $("#fwCidrWrap").style.display = $("#fwSource").value === "cidr" ? "" : "none";
+    const v = val();
+    if (!v.port) { $("#fwPreview").textContent = "—"; return; }
+    try { $("#fwPreview").textContent = (await apiX("fw/preview", { method: "POST", body: v })).command; }
+    catch (e) { $("#fwPreview").textContent = `⚠ ${e.message}`; }
+  };
+  ["fwPort", "fwProto", "fwAction", "fwSource", "fwCidr", "fwComment"].forEach((id) => ($(`#${id}`).oninput = prev));
+  setTimeout(() => $("#fwPort").focus(), 0);
+  const ok = await p;
+  if (!ok) return;
+  const v = val();
+  if (v.source === "any" && v.action === "allow" &&
+      !(await dialog({ title: "¿Abrir a cualquier sitio?", danger: true, ok: "Sí, abrir", body: `<p>El puerto <code>${v.port}</code> quedará accesible desde ${state.snap?.network.public_ip ? "internet" : "toda la red"}. ¿Seguro? Si solo lo usas tú, mejor “Solo Tailscale”.</p>` }))) return;
+  if (await act("Regla aplicada", () => apiX("fw/rule", { method: "POST", body: v }))) LOADERS.firewall();
+}
