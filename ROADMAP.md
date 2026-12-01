@@ -31,9 +31,9 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Proxy genérico hub → ejecutor local o agente remoto (con streaming)
 - [x] UI: usuario y modo (lectura / gestión) visibles, diálogos de confirmación
 
-## Fase 2 — Contenedores ⏳
-- [ ] Iniciar / parar / reiniciar / pausar desde la ficha del contenedor
-- [ ] Logs (últimas N líneas, auto-refresco, filtro)
+## Fase 2 — Contenedores ✅
+- [x] Iniciar / parar / reiniciar / pausar desde la ficha del contenedor
+- [x] Logs (últimas N líneas, auto-refresco, filtro)
 
 ## Fase 3 — Archivos ⏳
 - [ ] Explorador de carpetas permitidas (`FILE_ROOTS`)

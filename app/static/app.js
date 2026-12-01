@@ -977,6 +977,10 @@ function renderDrawer() {
     return;
   }
   $("#drawerTitle").innerHTML = r.title;
+  // "frozen": la pestaña actual (p. ej. logs) se gestiona sola; no la pisamos con cada snapshot
+  const k = `${d.type}:${d.key}:${d.tab || ""}`;
+  if (d.frozen && $("#drawerBody").dataset.k === k) return;
+  $("#drawerBody").dataset.k = k;
   $("#drawerBody").innerHTML = r.body;
   r.after?.();
 }

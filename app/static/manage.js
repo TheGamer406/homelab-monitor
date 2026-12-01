@@ -117,3 +117,123 @@ paletteItems = function () {
   }
   return items;
 };
+
+// ------------------------------------------------------------ contenedores
+const canManage = () => isAdmin() && state.exec?.ok;
+
+function containerActions(i) {
+  if (!canManage()) return "";
+  const run = i.state === "running", paused = i.state === "paused";
+  const b = (op, label, ic, cls = "") => `<button class="btn sm ${cls}" data-cact="${op}">${icon(ic)} ${label}</button>`;
+  return `<div class="btn-row" style="margin-bottom:14px">${[
+    !run && !paused ? b("start", "Iniciar", "play", "ok") : "",
+    run || paused ? b("restart", "Reiniciar", "restart") : "",
+    run ? b("pause", "Pausar", "pause") : "",
+    paused ? b("unpause", "Reanudar", "play", "ok") : "",
+    run || paused ? b("stop", "Parar", "stop", "danger") : "",
+  ].join("")}</div>`;
+}
+
+const CONFIRM_OPS = {
+  stop: ["Parar contenedor", "danger", "Lo que sirva este contenedor dejará de funcionar hasta que lo inicies de nuevo."],
+  restart: ["Reiniciar contenedor", "", "Estará unos segundos sin responder."],
+  pause: ["Pausar contenedor", "", "Sus procesos se congelan (sigue ocupando memoria)."],
+};
+const OP_LABEL = { start: "Iniciado", stop: "Parado", restart: "Reiniciado", pause: "Pausado", unpause: "Reanudado" };
+
+async function containerOp(name, op) {
+  const c = CONFIRM_OPS[op];
+  if (c && !(await dialog({ title: `${c[0]}: ${name}`, body: `<p>${c[2]}</p>`, ok: c[0].split(" ")[0], danger: c[1] === "danger" }))) return;
+  $$("[data-cact]").forEach((b) => (b.disabled = true));
+  await act(`${OP_LABEL[op]} ${name}`, () => apiX("docker/action", { method: "POST", body: { name, op } }));
+  await refreshNode(true);
+  $("#drawerBody").dataset.k = "";  // vuelve a pintar los botones con el estado nuevo
+  renderDrawer();
+}
+
+const _containerDrawer = DRAWERS.container;
+DRAWERS.container = (s, key) => {
+  const r = _containerDrawer(s, key);
+  if (!r) return r;
+  const i = s.containers.items.find((x) => x.name === key);
+  const tab = state.drawer?.tab || "info";
+  const tabs = `<div class="tabs"><button data-dtab="info" class="${tab === "info" ? "on" : ""}">Detalles</button><button data-dtab="logs" class="${tab === "logs" ? "on" : ""}">${icon("logs").replace("<svg", '<svg width="13" height="13" style="vertical-align:-2px"')} Logs</button></div>`;
+  if (tab !== "logs") return { ...r, body: containerActions(i) + tabs + r.body };
+  return {
+    title: r.title,
+    body: containerActions(i) + tabs + (canManage() ? `
+      <div class="toolbar">
+        <label class="search" style="flex:1">${icon("search")}<input type="search" id="logFilter" placeholder="Filtrar líneas…" value="${esc(logsState.filter)}" style="width:100%"></label>
+        <select class="input" id="logTail" style="width:auto">${[200, 1000, 5000].map((n) => `<option ${n === logsState.tail ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <button class="btn sm ${logsState.auto ? "ok" : ""}" id="logAuto" title="Actualizar cada 4 s">${icon("refresh")} ${logsState.auto ? "En vivo" : "Pausado"}</button>
+      </div>
+      <div class="logbox" id="logBox">Cargando…</div>
+      <div class="btn-row" style="margin-top:10px"><button class="btn sm ghost" id="logCopy">Copiar</button><button class="btn sm ghost" id="logDown">Descargar .log</button></div>`
+      : manageBlocked()),
+    after: () => canManage() && startLogs(key),
+  };
+};
+
+const logsState = { tail: 200, auto: true, filter: "", text: "", timer: null };
+
+function renderLogs() {
+  const box = $("#logBox");
+  if (!box) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const q = logsState.filter.toLowerCase();
+  let lines = logsState.text.split("\n");
+  if (q) lines = lines.filter((l) => l.toLowerCase().includes(q));
+  box.innerHTML = lines.map((l) => {
+    const m = l.match(/^(\d{4}-\d\d-\d\dT[\d:]+)\.\d+Z? (.*)$/);
+    let body = esc(m ? m[2] : l);
+    if (q) body = body.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), (x) => `<mark>${x}</mark>`);
+    const err = /\b(error|fatal|panic|exception|traceback)\b/i.test(l) ? ' class="err"' : "";
+    return `<span${err}>${m ? `<span class="ts">${esc(m[1].replace("T", " "))}</span> ` : ""}${body}</span>`;
+  }).join("\n") || '<span class="ts">Sin líneas.</span>';
+  if (atBottom || !box.dataset.loaded) box.scrollTop = box.scrollHeight;
+  box.dataset.loaded = "1";
+}
+
+async function fetchLogs(name) {
+  try {
+    logsState.text = await apiX(`docker/logs?name=${enc(name)}&tail=${logsState.tail}`);
+  } catch (e) { logsState.text = `Error: ${e.message}`; }
+  renderLogs();
+}
+
+function startLogs(name) {
+  clearInterval(logsState.timer);
+  fetchLogs(name);
+  const same = () => state.drawer?.type === "container" && state.drawer.key === name && state.drawer.tab === "logs";
+  logsState.timer = setInterval(() => {
+    if (!same()) { clearInterval(logsState.timer); return; }
+    if (logsState.auto && !document.hidden) fetchLogs(name);
+  }, 4000);
+  $("#logFilter").oninput = (e) => { logsState.filter = e.target.value; renderLogs(); };
+  $("#logTail").onchange = (e) => { logsState.tail = +e.target.value; fetchLogs(name); };
+  $("#logAuto").onclick = (e) => {
+    logsState.auto = !logsState.auto;
+    e.currentTarget.classList.toggle("ok", logsState.auto);
+    e.currentTarget.innerHTML = `${icon("refresh")} ${logsState.auto ? "En vivo" : "Pausado"}`;
+  };
+  $("#logCopy").onclick = () => copyText(logsState.text);
+  $("#logDown").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([logsState.text], { type: "text/plain" }));
+    a.download = `${name}.log`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+}
+
+$("#drawer").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-dtab]");
+  if (t && state.drawer) {
+    state.drawer.tab = t.dataset.dtab;
+    state.drawer.frozen = t.dataset.dtab === "logs";
+    renderDrawer();
+    return;
+  }
+  const b = e.target.closest("[data-cact]");
+  if (b && state.drawer?.type === "container") containerOp(state.drawer.key, b.dataset.cact);
+});
