@@ -35,6 +35,8 @@ services:
       - ./config:/config:ro
       - ./data:/data                    # cuentas, sesiones y registro de auditoría
       - homelab-run:/run/homelab        # socket del ejecutor (si está activo)
+      - ./docs:/project/docs:ro                   # ideas (vista Proyecto)
+      - ./graphify-out:/project/graphify-out:ro   # mapa del código (graphify update .)
     mem_limit: 256m
     logging:
       driver: json-file

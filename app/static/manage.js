@@ -1234,3 +1234,105 @@ $("#edWrap").onclick = () => {
 };
 $("#edLang").onchange = (e) => { ed.cm?.setLanguage(e.target.value); edInfo(); ed.cm?.focus(); };
 window.addEventListener("beforeunload", (e) => { if (ed.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+// ------------------------------------------------------------- proyecto
+const proj = { data: null, tab: "todo" };
+
+// Markdown mínimo y seguro (se escapa todo antes de dar formato)
+function mdToHtml(md) {
+  const inline = (t) => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  let out = "", list = false;
+  for (const raw of md.split("\n")) {
+    const line = raw.trimEnd();
+    const h = line.match(/^(#{1,3}) (.*)$/), li = line.match(/^\s*[-*] (.*)$/);
+    if (!li && list) { out += "</ul>"; list = false; }
+    if (h) out += `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`;
+    else if (li) { if (!list) { out += "<ul>"; list = true; } out += `<li>${inline(li[1])}</li>`; }
+    else if (line.trim()) out += `<p>${inline(line)}</p>`;
+  }
+  return out + (list ? "</ul>" : "");
+}
+
+Object.assign(SHELLS, {
+  project: () => `
+    <div class="page-head"><div><h1>Proyecto</h1><p>Lo que te queda por hacer para sacarle todo el partido al panel, ideas para más adelante y el mapa del código.</p></div>
+      <button class="btn" id="projReload">${icon("refresh")} Actualizar</button></div>
+    <div class="tabs">${[["todo", "Pendientes"], ["ideas", "Ideas"], ["graph", "Mapa del código"]].map(([k, l]) => `<button data-ptab="${k}" class="${proj.tab === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div id="projBody"><div class="empty">Cargando…</div></div>`,
+});
+
+LOADERS.project = async () => {
+  $("#projReload").onclick = LOADERS.project;
+  $$("[data-ptab]").forEach((b) => (b.onclick = () => { proj.tab = b.dataset.ptab; $$("[data-ptab]").forEach((x) => x.classList.toggle("on", x === b)); renderProject(); }));
+  if (!isAdmin()) { $("#projBody").innerHTML = manageBlocked("users"); return; }
+  try { proj.data = await api("/api/project"); } catch (e) {
+    $("#projBody").innerHTML = `<div class="notice crit">${icon("warn")}<div>${esc(e.message)}</div></div>`; return;
+  }
+  renderProject();
+};
+
+function renderProject() {
+  const d = proj.data;
+  if (!d) return;
+  ({ todo: projTodo, ideas: projIdeas, graph: projGraph })[proj.tab]();
+}
+
+function projTodo() {
+  const d = proj.data;
+  const req = d.checks.filter((c) => c.ok !== null);
+  const okN = req.filter((c) => c.ok).length;
+  const tasks = d.tasks || [];
+  const groups = [...new Set(d.checks.map((c) => c.group))];
+  const mark = (c) => c.ok === true ? '<span class="mark ok">✓</span>' : c.ok === false ? '<span class="mark no">!</span>' : '<span class="mark opt">·</span>';
+  $("#projBody").innerHTML = `
+    <div class="progress"><span class="mono">${okN}/${req.length}</span>${bar((okN / Math.max(req.length, 1)) * 100, 101, 101)}<span class="dim" style="font-size:12.5px">se comprueban solos con el estado real</span></div>
+    ${groups.map((g) => `<div class="sec-title" style="margin-top:14px"><h2>${esc(g)}</h2></div>
+      <div class="card" style="padding:0">${d.checks.filter((c) => c.group === g).sort((a, b) => (a.ok === true) - (b.ok === true)).map((c) => `
+        <div class="check ${c.ok ? "done" : ""}">${mark(c)}<div class="body">
+          <div class="title">${esc(c.title)}${c.ok === null ? ' <span class="tag">opcional</span>' : ""}</div>
+          ${c.detail ? `<div class="detail">${esc(c.detail)}</div>` : ""}
+          ${c.how && c.ok !== true ? `<div class="how" data-copy="${esc(c.how)}" title="Clic para copiar">${esc(c.how)}</div>` : ""}
+        </div></div>`).join("")}</div>`).join("")}
+    <div class="sec-title"><h2>Mis tareas</h2><span class="dim" style="font-size:12.5px">${tasks.filter((t) => t.done).length}/${tasks.length} hechas</span></div>
+    <div class="card" style="padding:0">
+      <form class="task" id="taskForm"><input class="input" id="taskText" placeholder="Añadir una tarea… (Enter)" maxlength="300" autocomplete="off"><button class="btn sm primary" type="submit">Añadir</button></form>
+      ${tasks.sort((a, b) => a.done - b.done || b.created - a.created).map((t) => `<div class="task ${t.done ? "done" : ""}">
+        <input type="checkbox" data-task="${esc(t.id)}" ${t.done ? "checked" : ""}><span class="t">${esc(t.text)}</span>
+        <button class="btn sm ghost icon-only" title="Borrar" data-task-del="${esc(t.id)}">${icon("trash")}</button></div>`).join("") || `<div class="empty">Sin tareas propias todavía.</div>`}
+    </div>`;
+  $("#taskForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const text = $("#taskText").value.trim();
+    if (text && await act("Tarea añadida", () => postJSON("/api/project/task", { text }))) LOADERS.project();
+  };
+  $("#projBody").onchange = async (e) => {
+    const cb = e.target.closest("[data-task]");
+    if (cb && await act(cb.checked ? "Hecha" : "Pendiente otra vez", () => postJSON("/api/project/task", { id: cb.dataset.task, done: cb.checked }))) LOADERS.project();
+  };
+  $("#projBody").onclick = async (e) => {
+    const del = e.target.closest("[data-task-del]");
+    if (del && await act("Tarea borrada", () => postJSON("/api/project/task", { id: del.dataset.taskDel, delete: true }))) LOADERS.project();
+  };
+}
+
+function projIdeas() {
+  const md = proj.data.ideas;
+  $("#projBody").innerHTML = md ? `<div class="card"><div class="md">${mdToHtml(md)}</div></div>
+    <p class="dim" style="font-size:12.5px">Se editan en <code>docs/IDEAS.md</code> (puedes hacerlo desde Archivos). Cuando apruebes una, pásala a <code>ROADMAP.md</code>.</p>`
+    : `<div class="empty">No se encontró docs/IDEAS.md (¿falta montar ./docs en el compose?).</div>`;
+}
+
+function projGraph() {
+  const g = proj.data.graph;
+  if (!g.available) {
+    $("#projBody").innerHTML = `<div class="notice info">${icon("network")}<div><b>Aún no hay mapa del código.</b> En la carpeta del proyecto ejecuta <code>graphify update .</code> (no usa IA ni cuesta nada) y pulsa Actualizar.</div></div>`;
+    return;
+  }
+  $("#projBody").innerHTML = `
+    <div class="toolbar"><span class="muted" style="font-size:13px">${g.nodes ?? "?"} piezas · ${g.edges ?? "?"} relaciones · ${g.communities ?? "?"} grupos · generado ${esc(fmtWhen(g.built))}${g.commit ? ` (commit <code class="mono">${esc(g.commit.slice(0, 7))}</code>)` : ""}</span>
+      <span class="grow"></span><a class="btn sm" href="/api/project/graph" target="_blank" rel="noopener">Abrir en pestaña nueva ↗</a></div>
+    ${g.hubs?.length ? `<div style="margin-bottom:10px">${g.hubs.map((h) => `<span class="tag">${esc(h)}</span>`).join("")}</div>` : ""}
+    <iframe class="graph-frame" src="/api/project/graph" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Mapa del código"></iframe>
+    <p class="dim" style="font-size:12.5px">Se regenera con <code>graphify update .</code>. Arrastra para moverte, rueda para acercar, clic en un nodo para ver sus relaciones.</p>`;
+}

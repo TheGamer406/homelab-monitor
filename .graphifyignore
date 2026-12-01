@@ -1,0 +1,6 @@
+# Código de terceros y generado: no es parte del diseño del proyecto
+app/static/vendor/
+editor/node_modules/
+editor/package-lock.json
+graphify-out/
+data/

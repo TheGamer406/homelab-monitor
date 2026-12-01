@@ -71,3 +71,15 @@ async def call(request: Request, subpath: str, remote=None, actor: str | None = 
     if resp.background:
         await resp.background()
     return resp.status_code, b"".join(chunks), resp.headers.get("content-type", "application/json")
+
+
+async def executor_get(subpath: str, timeout: float = 8) -> dict | None:
+    """GET interno del hub a su ejecutor local (para comprobaciones). None si no responde."""
+    if not executor_available():
+        return None
+    try:
+        async with httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=EXEC_SOCK), timeout=timeout) as c:
+            r = await c.get(f"http://executor/x/{subpath}")
+            return r.json() if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None

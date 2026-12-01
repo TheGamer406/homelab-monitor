@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 import access
 import mail
+import project
 import proxy
 import security
 from collector import Collector, summary
@@ -493,6 +494,50 @@ if MODE == "hub":
         return await mail_call(who, "mail/test", {"from": frm, "to": to},
                                mail.send(frm, to, "Prueba · " + subject.split(": ", 1)[-1], text, html,
                                          tags=[{"name": "source", "value": "homelab-test"}]))
+
+    # ------------------------------------------- proyecto: pendientes, ideas, mapa
+    from executor.app import API_VERSION as EXECUTOR_API  # la versión que trae esta misma imagen
+
+    def need_admin(who: dict = Depends(security.need("users"))) -> dict:
+        if not who["perms"].is_admin:
+            raise HTTPException(403, "Solo administradores")
+        return who
+
+    @app.get("/api/project")
+    async def project_view(who: dict = Depends(need_admin)):
+        ping = await proxy.executor_get("ping")
+        fw = await proxy.executor_get("fw/status") if ping and ping.get("host") else None
+        execu = {**ping, "expected": EXECUTOR_API} if ping else None
+        accounts = access.store.accounts()
+        checks = project.checks(
+            snap=local_snapshot() or {}, executor=execu, github_enabled=access.github_enabled(),
+            github_accounts=sum(1 for a in accounts if a["kind"] == "github"), resend=mail.configured(),
+            mail_cfg=mail.load_config(), public_url=os.environ.get("PUBLIC_URL", ""), agent_token=TOKEN,
+            remotes=len(remotes), fw=fw)
+        return {"checks": checks, "tasks": project.load_tasks(), "ideas": project.ideas_markdown(),
+                "graph": project.graph_info()}
+
+    @app.post("/api/project/task")
+    def project_task(body: dict, who: dict = Depends(need_admin)):
+        try:
+            if body.get("delete"):
+                project.delete_task(str(body["id"]))
+            elif body.get("id"):
+                project.update_task(str(body["id"]), done=body.get("done"), text=body.get("text"))
+            else:
+                return project.add_task(body.get("text"), body.get("group"))
+        except (ValueError, KeyError) as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.get("/api/project/graph")
+    def project_graph(who: dict = Depends(need_admin)):
+        html = project.graph_html()
+        if html is None:
+            raise HTTPException(404, "Aún no hay mapa: ejecuta  graphify update .  en la carpeta del proyecto")
+        # sandbox: el mapa corre aislado (origen opaco), sin acceso a la sesión ni a la API del panel
+        return HTMLResponse(html, headers={"Content-Security-Policy": "sandbox allow-scripts",
+                                           "X-Frame-Options": "SAMEORIGIN", "Cache-Control": "no-cache"})
 
     @app.post("/api/reload")
     def reload_nodes(who: dict = Depends(security.need("audit"))):

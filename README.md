@@ -14,6 +14,8 @@ login obligatorio por GitHub, cuenta propia o usuario del servidor.
   `.env`, configs de compose, nginx, YAML… sin abrir una terminal.
 - **Correo con Resend**: tus envíos y dominios, y las alertas del servidor por correo.
 - **Varios nodos**: un hub con la interfaz y un agente ligero en cada máquina.
+- **Vista Proyecto** (clic en tu usuario): lo que te falta configurar o asegurar, comprobado en vivo;
+  tu lista de tareas; ideas para evaluar; y el mapa del código generado con [graphify](https://github.com/Graphify-Labs/graphify).
 - Buscador global (`Ctrl K`): encuentra cualquier contenedor, puerto, IP o proceso.
 
 ## Instalación rápida
@@ -179,6 +181,8 @@ app/
   proxy.py        reenvío al ejecutor local o al agente remoto (streaming)
   executor/       docker_ops, files_ops, systemd_ops, firewall_ops
   static/         interfaz (HTML/CSS/JS sin dependencias ni build)
+  project.py      vista Proyecto: pendientes automáticos, tareas, ideas y mapa del código
+docs/IDEAS.md     ideas para evaluar
 tests/            tests de las protecciones del ejecutor
 ```
 

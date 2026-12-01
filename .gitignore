@@ -20,3 +20,8 @@ config/*.yml
 
 # dependencias del editor (el bundle resultante sí se versiona: app/static/vendor/editor.js)
 editor/node_modules/
+
+# configuración de Claude Code de esta máquina (hooks de graphify con rutas locales)
+.claude/
+# grafo generado por graphify (se regenera con `graphify update .`)
+graphify-out/

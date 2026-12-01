@@ -103,6 +103,7 @@ const MANAGE = [
   { id: "audit", label: "Registro", icon: "list", cap: "audit" },
   { id: "users", label: "Usuarios", icon: "user", cap: "users" },
   { id: "mail", label: "Correo", icon: "mail", cap: "mail" },
+  { id: "project", label: "Proyecto", icon: "list", cap: "users", hidden: true },  // se abre desde tu usuario
 ];
 const secById = (id) => SECTIONS.find((s) => s.id === id) || MANAGE.find((s) => s.id === id);
 // permisos de la persona conectada (los aplica el servidor; aquí solo se adapta la interfaz)
@@ -299,9 +300,11 @@ function renderSidebar() {
     const b = badges[x.id];
     return `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span>${b ? `<span class="badge ${b[1]}">${b[0]}</span>` : `<span class="key">${x.key}</span>`}</a>`;
   }).join("") + (!MANAGE.some((x) => sees(x.id)) ? "" : `<div class="side-label">Gestión ${state.exec ? `<span class="badge ${state.exec.ok && !state.exec.outdated ? "" : "warn"}" title="${!state.exec.ok ? esc(state.exec.error || "") : state.exec.outdated ? "El ejecutor está desactualizado: docker compose --profile manage up -d" : "Ejecutor activo"}">${!state.exec.ok ? "inactiva" : state.exec.outdated ? "actualizar" : "activa"}</span>` : ""}</div>` +
-    MANAGE.filter((x) => sees(x.id)).map((x) => `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span></a>`).join(""));
+    MANAGE.filter((x) => sees(x.id) && !x.hidden).map((x) => `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span></a>`).join(""));
   const me = state.me;
   const role = perms().role;
+  $("#who").classList.toggle("link-who", isAdmin());
+  $("#who").onclick = isAdmin() ? () => (location.hash = `#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/project`) : null;
   $("#who").innerHTML = !me ? "" : `${icon("user")}<span class="lbl">${esc(me.name || me.login || "Invitado")}</span><span class="badge ${role === "admin" ? "ok" : ""}">${esc(ROLE_ES[role] || role || "—")}</span>`;
   $("#who").title = `${me?.login || ""} · ${{ local: "cuenta del panel", linux: "usuario del servidor", github: "GitHub" }[me?.method] || ""}`;
   $("#authBtn").hidden = !me?.perms;

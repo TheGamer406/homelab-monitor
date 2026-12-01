@@ -82,7 +82,13 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Crear archivos nuevos; rechaza binarios y no-UTF-8; máx. 2 MB
 - [x] Bundle local (sin CDN) que solo se carga al abrir el editor
 
-## Fase 10 — Próximo ⏳
+## Fase 10 — Vista Proyecto y contexto para Claude ✅
+- [x] Vista **Proyecto** (clic en tu usuario): pendientes que se comprueban solos con el estado real,
+      lista de tareas propia, ideas (`docs/IDEAS.md`) y mapa del código (graphify) aislado y sin CDN
+- [x] `CLAUDE.md` con arquitectura, reglas, pruebas y despliegue; grafo de graphify para navegar el código
+- [x] El hub toma la versión del ejecutor de su propio código (una sola fuente)
+
+## Fase 11 — Próximo ⏳
 - [ ] Terminal web opcional (como usuario no root, con nvim) para quien la quiera
 - [ ] Segundo factor (TOTP) para cuentas del panel y usuarios de Linux
 - [ ] Firewall: reglas en la cadena `DOCKER-USER` (persistentes) para cerrar puertos de Docker sin tocar el compose
