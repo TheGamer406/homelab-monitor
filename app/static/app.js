@@ -79,6 +79,9 @@ const ICONS = {
   logs: '<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
+  cube: '<path d="M21 7.5 12 3 3 7.5v9L12 21l9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',
+  heart: '<path d="M12 21s-7.5-4.6-9.5-9.3C1.1 8.4 3 5 6.4 5c2 0 3.6 1.2 4.6 2.7h2C14 6.2 15.6 5 17.6 5 21 5 22.9 8.4 21.5 11.7 19.5 16.4 12 21 12 21z"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
 };
 const icon = (k, cls = "") => `<svg viewBox="0 0 24 24" class="${cls}">${ICONS[k] || ""}</svg>`;
 
@@ -103,6 +106,7 @@ const MANAGE = [
   { id: "audit", label: "Registro", icon: "list", cap: "audit" },
   { id: "users", label: "Usuarios", icon: "user", cap: "users" },
   { id: "mail", label: "Correo", icon: "mail", cap: "mail" },
+  { id: "minecraft", label: "Minecraft", icon: "cube", cap: "minecraft", group: "games" },
   { id: "project", label: "Proyecto", icon: "list", cap: "users", hidden: true },  // se abre desde tu usuario
 ];
 const secById = (id) => SECTIONS.find((s) => s.id === id) || MANAGE.find((s) => s.id === id);
@@ -111,6 +115,14 @@ const perms = () => state.me?.perms || { role: "", view: [], manage: [] };
 const isAdmin = () => perms().role === "admin";
 const can = (cap) => perms().manage.includes(cap);
 const anyManage = () => perms().manage.some((c) => !["audit", "users", "mail"].includes(c));
+// grupos plegables de la barra lateral (se recuerda cuáles están cerrados)
+const SIDE_GROUPS = [
+  { id: "monitor", label: "Monitor" },
+  { id: "manage", label: "Gestión" },
+  { id: "games", label: "Juegos" },
+];
+const sideClosed = new Set(JSON.parse(localStorage.getItem("hm-side") || "[]"));
+const saveSide = () => localStorage.setItem("hm-side", JSON.stringify([...sideClosed]));
 const sees = (sec) => {
   const m = MANAGE.find((x) => x.id === sec);
   return m ? can(m.cap) : perms().view.includes(sec);
@@ -246,7 +258,7 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 
-const EXECUTOR_API = 2;  // versión de ejecutor que espera esta interfaz (ver executor/app.py)
+const EXECUTOR_API = 3;  // versión de ejecutor que espera esta interfaz (ver executor/app.py)
 
 async function checkExecutor() {
   if (!anyManage()) { state.exec = null; return; }
@@ -296,11 +308,31 @@ function renderSidebar() {
     const fullDisk = s.disks.some((d) => d.percent >= 90) ? "crit" : s.disks.some((d) => d.percent >= 80) ? "warn" : "";
     if (fullDisk) badges.storage = ["!", fullDisk];
   }
-  $("#menu").innerHTML = SECTIONS.filter((x) => sees(x.id)).map((x) => {
+  const nid = enc(state.nodeId || state.nodes[0]?.id || "local");
+  const item = (x) => {
     const b = badges[x.id];
-    return `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span>${b ? `<span class="badge ${b[1]}">${b[0]}</span>` : `<span class="key">${x.key}</span>`}</a>`;
-  }).join("") + (!MANAGE.some((x) => sees(x.id)) ? "" : `<div class="side-label">Gestión ${state.exec ? `<span class="badge ${state.exec.ok && !state.exec.outdated ? "" : "warn"}" title="${!state.exec.ok ? esc(state.exec.error || "") : state.exec.outdated ? "El ejecutor está desactualizado: docker compose --profile manage up -d" : "Ejecutor activo"}">${!state.exec.ok ? "inactiva" : state.exec.outdated ? "actualizar" : "activa"}</span>` : ""}</div>` +
-    MANAGE.filter((x) => sees(x.id) && !x.hidden).map((x) => `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${enc(state.nodeId || state.nodes[0]?.id || "local")}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span></a>`).join(""));
+    const right = b ? `<span class="badge ${b[1]}">${b[0]}</span>` : x.key ? `<span class="key">${x.key}</span>` : "";
+    return `<a class="nav-item ${state.nodeId && state.sec === x.id ? "on" : ""}" href="#/n/${nid}/${x.id}">${icon(x.icon)}<span class="lbl">${x.label}</span>${right}</a>`;
+  };
+  const execBadge = !state.exec ? "" : `<span class="badge ${state.exec.ok && !state.exec.outdated ? "" : "warn"}" title="${!state.exec.ok ? esc(state.exec.error || "") : state.exec.outdated ? "El ejecutor está desactualizado: docker compose --profile manage up -d" : "Ejecutor activo"}">${!state.exec.ok ? "inactiva" : state.exec.outdated ? "actualizar" : "activa"}</span>`;
+  const groups = {
+    monitor: SECTIONS.filter((x) => sees(x.id)),
+    manage: MANAGE.filter((x) => sees(x.id) && !x.hidden && !x.group),
+    games: MANAGE.filter((x) => sees(x.id) && !x.hidden && x.group === "games"),
+  };
+  const shown = SIDE_GROUPS.filter((g) => groups[g.id].length);
+  $("#sideAll").hidden = shown.length < 2;
+  $("#sideAll").textContent = shown.every((g) => sideClosed.has(g.id)) ? "Abrir todo" : "Cerrar todo";
+  $("#menu").innerHTML = shown.map((g) => {
+    const closed = sideClosed.has(g.id);
+    // cerrado: solo se ve la sección en la que estás (si es de este grupo)
+    const items = groups[g.id].filter((x) => !closed || (state.nodeId && state.sec === x.id));
+    return `<div class="side-group ${closed ? "closed" : ""}">
+      <button type="button" class="side-label side-toggle" data-side-group="${g.id}" aria-expanded="${!closed}">
+        ${icon("chev", "chev")}<span>${g.label}</span>${g.id === "manage" ? execBadge : ""}${closed ? `<span class="n">${groups[g.id].length}</span>` : ""}
+      </button>
+      <div class="side-items">${items.map(item).join("")}</div></div>`;
+  }).join("");
   const me = state.me;
   const role = perms().role;
   $("#who").classList.toggle("link-who", isAdmin());
@@ -1141,6 +1173,22 @@ document.addEventListener("click", (e) => {
 });
 $("#drawerClose").onclick = closeDrawer;
 $("#menuToggle").onclick = () => document.body.classList.toggle("nav-open");
+$("#menu").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-side-group]");
+  if (!t) return;
+  const g = t.dataset.sideGroup;
+  // Alt+clic: deja abierto solo este grupo
+  if (e.altKey) { SIDE_GROUPS.forEach((x) => (x.id === g ? sideClosed.delete(x.id) : sideClosed.add(x.id))); }
+  else if (sideClosed.has(g)) sideClosed.delete(g); else sideClosed.add(g);
+  saveSide();
+  renderSidebar();
+});
+$("#sideAll").onclick = () => {
+  const allClosed = SIDE_GROUPS.every((g) => sideClosed.has(g.id) || !$(`[data-side-group="${g.id}"]`));
+  SIDE_GROUPS.forEach((g) => (allClosed ? sideClosed.delete(g.id) : sideClosed.add(g.id)));
+  saveSide();
+  renderSidebar();
+};
 $("#scrim").onclick = () => document.body.classList.remove("nav-open");
 function togglePause() {
   state.paused = !state.paused;

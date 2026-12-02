@@ -13,6 +13,9 @@ login obligatorio por GitHub, cuenta propia o usuario del servidor.
 - **Editor de archivos** en el navegador (CodeMirror con **modo Vim**: `:w`, `:q`, `:wq`…) para tu
   `.env`, configs de compose, nginx, YAML… sin abrir una terminal.
 - **Correo con Resend**: tus envíos y dominios, y las alertas del servidor por correo.
+- **Minecraft**: jugadores conectados con vida, comida, nivel e inventario; mods con aviso de
+  actualizaciones (Modrinth); consola, log en vivo y acciones (anunciar, guardar, op, banear…).
+- **Barra lateral por grupos** (Monitor, Gestión, Juegos) que se pliegan y se recuerdan.
 - **Varios nodos**: un hub con la interfaz y un agente ligero en cada máquina.
 - **Vista Proyecto** (clic en tu usuario): lo que te falta configurar o asegurar, comprobado en vivo;
   tu lista de tareas; ideas para evaluar; y el mapa del código generado con [graphify](https://github.com/Graphify-Labs/graphify).
@@ -125,6 +128,29 @@ alerta antes del tiempo que elijas.
 3. En **Correo → Alertas por correo** elige remitente (de un dominio verificado) y destinatarios.
 
 La clave solo vive en el `.env`: el panel nunca la muestra ni la guarda en otro sitio.
+
+## Minecraft
+
+La página **Juegos → Minecraft** detecta los contenedores de
+[`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) (o cualquiera con la
+etiqueta `homelab.minecraft=true`) que tengan su carpeta de datos montada en `/data`. Necesita el
+ejecutor y el permiso de gestión **Minecraft**.
+
+- **Resumen**: estado, jugadores conectados, TPS por dimensión, versión y loader, y avisos de
+  seguridad (por ejemplo `online-mode=false` sin lista blanca con el puerto abierto a internet).
+  Acciones rápidas: anunciar, guardar el mundo, hora, clima, dificultad, lista blanca, reiniciar/parar.
+- **Jugadores**: todos los que han entrado, con vida, comida, nivel, dimensión y tiempo jugado.
+  La ficha de cada uno muestra equipo, inventario, cofre de Ender, Curios y estadísticas, y permite
+  curar, expulsar, banear, hacer op, cambiar el modo de juego… Si está conectado, los datos van en vivo.
+- **Mods**: los `.jar` con nombre y versión leídos del propio archivo; activar/desactivar (se renombra a
+  `.jar.disabled`); y **buscar actualizaciones** en Modrinth por el hash de cada archivo (también avisa
+  si hay una NeoForge más nueva). A Modrinth solo le llegan hashes, nunca datos del servidor.
+- **Consola**: el log del servidor en vivo y una línea para comandos del juego (por RCON).
+- **Ajustes**: `server.properties` (la contraseña de RCON nunca sale del ejecutor) y acceso directo al
+  editor para ese archivo y el compose.
+
+El ejecutor habla con el juego con `docker exec <contenedor> rcon-cli` (no necesita red ni conocer la
+contraseña) y solo con los contenedores detectados. Todo lo que cambia algo queda en el Registro.
 
 ## Configuración (`.env`)
 

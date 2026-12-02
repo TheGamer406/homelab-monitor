@@ -495,3 +495,48 @@ a.kpi[href]:hover { border-color: var(--line-2); transform: translateY(-1px); }
 .md b { color: var(--text); }
 .md a { color: var(--accent); }
 .graph-frame { width: 100%; height: 74vh; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+
+/* ---------------------------------------------- barra lateral: grupos plegables */
+.side-head { display: flex; align-items: center; justify-content: space-between; }
+.side-head .link { font-size: 10.5px; text-transform: none; letter-spacing: 0; background: none; border: 0; padding: 0; color: var(--dim); }
+.side-head .link:hover { color: var(--accent); }
+.side-toggle { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; cursor: pointer; text-align: left; font-family: inherit; border-radius: 6px; padding: 10px 10px 5px 4px; }
+.side-toggle:hover { color: var(--muted); }
+.side-toggle .chev { width: 12px; height: 12px; transform: rotate(90deg); transition: transform .15s; opacity: .7; fill: none; stroke: currentColor; stroke-width: 2.4; }
+.side-group.closed .side-toggle .chev { transform: none; }
+.side-toggle .n { margin-left: auto; font: 10px var(--mono); color: var(--dim); }
+.side-items { display: flex; flex-direction: column; gap: 2px; }
+
+/* ------------------------------------------------------------------ Minecraft */
+.mc-hp { display: inline-block; width: 70px; height: 7px; border-radius: 4px; background: var(--card-3); overflow: hidden; vertical-align: middle; }
+.mc-hp i { display: block; height: 100%; background: var(--crit); }
+.mc-hp.food i { background: var(--c4); }
+.mc-hp.xp i { background: #a3e635; }
+.mc-mini { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.mc-prow { cursor: pointer; margin: 0 -8px; padding: 8px; border-radius: 7px; }
+.mc-prow:hover { background: var(--card-2); }
+.mc-quick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
+.mc-quick > span { flex-basis: 100%; margin-top: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.mc-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+.mc-stats > div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.mc-stats .mc-hp { width: 100%; }
+.mc-grid { display: grid; grid-template-columns: repeat(var(--cols, 9), minmax(0, 1fr)); gap: 4px; }
+.mc-grid.hotbar { padding-top: 8px; border-top: 1px dashed var(--line-2); }
+.mc-slot { position: relative; aspect-ratio: 1; background: var(--bg); border: 1px solid var(--line-2); border-radius: 6px; padding: 3px; overflow: hidden; cursor: default;
+  box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--ic, transparent) 55%, transparent); }
+.mc-slot.empty { background: var(--card); border-style: dashed; box-shadow: none; opacity: .5; }
+.mc-slot.ench { border-color: rgba(167,139,250,.7); box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--ic) 55%, transparent), 0 0 8px rgba(167,139,250,.35); }
+.mc-iname { display: block; font-size: 9.5px; line-height: 1.15; color: var(--ic, var(--muted)); hyphens: auto; overflow-wrap: anywhere; max-height: 3.5em; overflow: hidden; text-transform: capitalize; }
+.mc-slot b { position: absolute; right: 3px; bottom: 3px; font: 600 10.5px var(--mono); color: var(--text); text-shadow: 0 1px 2px #000; }
+.mc-dmg { position: absolute; left: 3px; bottom: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.mc-icon { width: 20px; height: 20px; border-radius: 4px; vertical-align: middle; margin-right: 8px; }
+tr.mc-off td { opacity: .55; }
+tr.mc-off td:last-child { opacity: 1; }
+.mc-log { max-height: 52vh; min-height: 300px; }
+.logbox .warn { color: #fcd34d; }
+.logbox .chat { color: #86efac; }
+.mc-cmd { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.mc-cmd .input { font-family: var(--mono); }
+.mc-out { max-height: 26vh; margin-bottom: 8px; }
+.input.sm { padding: 3px 8px; font-size: 12px; width: auto; }
+@media (max-width: 720px) { .mc-stats { grid-template-columns: 1fr; } .mc-grid { gap: 2px; } .mc-iname { font-size: 8px; } }

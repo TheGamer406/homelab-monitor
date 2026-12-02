@@ -50,7 +50,7 @@ async def log_actor(request: Request, call_next):
 
 
 # Súbelo cuando el ejecutor gane operaciones nuevas: el panel avisa si el que corre es más viejo.
-API_VERSION = 2   # 2 = editor de archivos (files/read, files/write)
+API_VERSION = 3   # 2 = editor de archivos (files/read, files/write) · 3 = Minecraft (mc/...)
 
 
 @app.get("/x/ping")

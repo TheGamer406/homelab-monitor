@@ -88,7 +88,23 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] `CLAUDE.md` con arquitectura, reglas, pruebas y despliegue; grafo de graphify para navegar el código
 - [x] El hub toma la versión del ejecutor de su propio código (una sola fuente)
 
-## Fase 11 — Próximo ⏳
+## Fase 11 — Minecraft y barra lateral por grupos ✅
+- [x] Detección de servidores `itzg/minecraft-server` (o etiqueta `homelab.minecraft=true`) y su carpeta `/data`
+- [x] RCON con `docker exec … rcon-cli` desde el ejecutor (sin red, sin contraseña) y solo en esos contenedores
+- [x] Jugadores: vida, comida, nivel, posición, dimensión, inventario, equipo, Ender, Curios y estadísticas
+      (lector NBT propio; en vivo por RCON si está conectado)
+- [x] Acciones con lista cerrada (anunciar, guardar, hora, clima, dificultad, lista blanca, op, expulsar, banear,
+      modo de juego, curar) y consola de comandos del juego, todo en el Registro
+- [x] Mods: metadatos del `.jar`, activar/desactivar, actualizaciones por hash en Modrinth y versión de NeoForge
+- [x] Avisos de seguridad (`online-mode=false` sin lista blanca, RCON publicado)
+- [x] Permiso de gestión propio `minecraft`
+- [x] Barra lateral en grupos plegables (Monitor, Gestión, Juegos), recordados; «Cerrar/Abrir todo»; Alt+clic deja solo uno
+
+## Fase 12 — Próximo ⏳
+- [ ] Minecraft: instalar la actualización de un mod desde Modrinth (descarga en el hub, hash verificado, copia del anterior)
+- [ ] Minecraft: copias de seguridad del mundo (programadas y bajo demanda) y restaurar
+- [ ] Minecraft: chat en vivo y aviso en el panel cuando entra/sale alguien
+- [ ] Minecraft: gestionar la lista blanca y los operadores como lista (añadir/quitar varios)
 - [ ] Terminal web opcional (como usuario no root, con nvim) para quien la quiera
 - [ ] Segundo factor (TOTP) para cuentas del panel y usuarios de Linux
 - [ ] Firewall: reglas en la cadena `DOCKER-USER` (persistentes) para cerrar puertos de Docker sin tocar el compose

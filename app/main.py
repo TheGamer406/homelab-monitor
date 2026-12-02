@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 import access
 import mail
+import minecraft
 import project
 import proxy
 import security
@@ -169,7 +170,7 @@ if MODE == "agent" and TOKEN:
 AUDITED_GETS = ("files/download",)
 NOT_AUDITED = ("fw/preview",)  # solo calcula el comando, no cambia nada
 # prefijo de la acción -> permiso de gestión necesario
-EXEC_CAPS = {"docker/": "containers", "files/": "files", "systemd/": "services", "fw/": "firewall"}
+EXEC_CAPS = {"docker/": "containers", "files/": "files", "systemd/": "services", "fw/": "firewall", "mc/": "minecraft"}
 
 if MODE == "hub":
     def node_or_404(node_id: str, who: dict):
@@ -538,6 +539,15 @@ if MODE == "hub":
         # sandbox: el mapa corre aislado (origen opaco), sin acceso a la sesión ni a la API del panel
         return HTMLResponse(html, headers={"Content-Security-Policy": "sandbox allow-scripts",
                                            "X-Frame-Options": "SAMEORIGIN", "Cache-Control": "no-cache"})
+
+    @app.post("/api/minecraft/updates")
+    async def mc_updates(body: dict, who: dict = Depends(security.need("minecraft"))):
+        """Pregunta a Modrinth por los hashes de los mods (el ejecutor no tiene red)."""
+        try:
+            return await minecraft.check(list(body.get("hashes") or []), str(body.get("loader") or ""),
+                                         str(body.get("game_version") or ""))
+        except minecraft.MCError as e:
+            raise HTTPException(502, str(e)) from e
 
     @app.post("/api/reload")
     def reload_nodes(who: dict = Depends(security.need("audit"))):
