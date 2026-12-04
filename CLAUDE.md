@@ -26,7 +26,7 @@ app/mail.py         Resend: envíos, dominios, alertas por correo
 app/minecraft.py    actualizaciones de mods (Modrinth) y NeoForge, consultadas desde el hub
 app/cli.py          gestión de accesos por terminal
 app/executor/       *_ops.py: una operación validada por endpoint (/x/<módulo>/...); nbt.py lector NBT
-app/static/         UI sin build: app.js (monitor), manage.js (gestión), minecraft.js, style.css
+app/static/         UI sin build: app.js (monitor), manage.js (gestión), minecraft.js, ai.js, style.css
 editor/             fuente del editor (CodeMirror 6 + Vim) -> app/static/vendor/editor.js
 tests/              unittest de las protecciones (se corren dentro de la imagen)
 ```
@@ -41,7 +41,7 @@ tests/              unittest de las protecciones (se corren dentro de la imagen)
   siempre al menos un admin, nadie se quita su propio admin, `root` nunca entra.
 - **Login obligatorio.** Todo endpoint de datos usa `Depends(security.need(...))`. Los datos que
   un usuario no puede ver se filtran en el servidor (`access.filter_snapshot`), no solo en la UI.
-- **Permisos:** `view` (secciones) y `manage` (`containers files services firewall audit users mail minecraft`).
+- **Permisos:** `view` (secciones) y `manage` (`containers files services firewall audit users mail minecraft ai`).
   Una capacidad nueva va en `access.MANAGE`, en `EXEC_CAPS` de `main.py` si pasa por el ejecutor,
   y en `MANAGE`/`MANAGE_ES` del frontend.
 - **Si cambias la API del ejecutor**, sube `API_VERSION` en `app/executor/app.py` y

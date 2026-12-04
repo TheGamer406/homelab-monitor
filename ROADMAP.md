@@ -100,7 +100,19 @@ se cierra con un commit. Estado: ✅ hecho · 🚧 en curso · ⏳ pendiente
 - [x] Permiso de gestión propio `minecraft`
 - [x] Barra lateral en grupos plegables (Monitor, Gestión, Juegos), recordados; «Cerrar/Abrir todo»; Alt+clic deja solo uno
 
-## Fase 12 — Próximo ⏳
+## Fase 12 — IA: sesiones de Claude Code ✅
+- [x] Grupo **IA** en la barra lateral con la página **Claude Code** y permiso de gestión propio `ai`
+- [x] Nueva sesión con Remote Control (`claude remote-control`) en una carpeta de `FILE_ROOTS`, con nombre
+      y modo de permisos; enlace para abrirla en el celular o claude.ai/code
+- [x] Sesiones abiertas (las del panel y cualquier `claude` en un tmux del usuario): pantalla en vivo,
+      teclas de una lista cerrada para responder preguntas, cerrar
+- [x] Historial de conversaciones (`~/.claude/projects`): buscar, filtrar por carpeta, reabrir con
+      `--resume --remote-control` y borrar del todo (transcripción, copias, tareas, `history.jsonl`)
+- [x] tmux como el usuario (nunca root) dentro de `systemd-run --scope`: sobrevive al ejecutor
+- [x] Las páginas de gestión ya no se quedan en «Comprobando el ejecutor…» al abrirlas por enlace; API del ejecutor 4
+
+## Fase 13 — Próximo ⏳
+- [ ] IA: arrancar al encender el servidor las sesiones marcadas como fijas
 - [ ] Minecraft: instalar la actualización de un mod desde Modrinth (descarga en el hub, hash verificado, copia del anterior)
 - [ ] Minecraft: copias de seguridad del mundo (programadas y bajo demanda) y restaurar
 - [ ] Minecraft: chat en vivo y aviso en el panel cuando entra/sale alguien

@@ -59,6 +59,7 @@ services:
     environment:
       MODE: executor
       FILE_ROOTS: ${FILE_ROOTS:-/home,/srv,/mnt,/media}   # carpetas visibles en el gestor de archivos
+      CLAUDE_USER: ${CLAUDE_USER:-}   # usuario de Linux con Claude Code (vacío = el único con ~/.claude)
     volumes:
       - /:/host:rw,rslave
       - /var/run/docker.sock:/var/run/docker.sock

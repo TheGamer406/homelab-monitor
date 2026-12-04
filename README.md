@@ -15,7 +15,10 @@ login obligatorio por GitHub, cuenta propia o usuario del servidor.
 - **Correo con Resend**: tus envíos y dominios, y las alertas del servidor por correo.
 - **Minecraft**: jugadores conectados con vida, comida, nivel e inventario; mods con aviso de
   actualizaciones (Modrinth); consola, log en vivo y acciones (anunciar, guardar, op, banear…).
-- **Barra lateral por grupos** (Monitor, Gestión, Juegos) que se pliegan y se recuerdan.
+- **IA → Claude Code**: abre sesiones de Claude Code con Remote Control en una carpeta del servidor
+  para seguirlas desde el celular (app de Claude) o claude.ai/code; reabre conversaciones del
+  historial o bórralas del todo.
+- **Barra lateral por grupos** (Monitor, Gestión, Juegos, IA) que se pliegan y se recuerdan.
 - **Varios nodos**: un hub con la interfaz y un agente ligero en cada máquina.
 - **Vista Proyecto** (clic en tu usuario): lo que te falta configurar o asegurar, comprobado en vivo;
   tu lista de tareas; ideas para evaluar; y el mapa del código generado con [graphify](https://github.com/Graphify-Labs/graphify).
@@ -152,6 +155,27 @@ ejecutor y el permiso de gestión **Minecraft**.
 El ejecutor habla con el juego con `docker exec <contenedor> rcon-cli` (no necesita red ni conocer la
 contraseña) y solo con los contenedores detectados. Todo lo que cambia algo queda en el Registro.
 
+## IA: sesiones de Claude Code
+
+La página **IA → Claude Code** gestiona [Claude Code](https://code.claude.com) con
+**Remote Control** en el servidor, para seguir trabajando desde el celular (app de Claude → Code) o
+desde claude.ai/code. Necesita el ejecutor, el permiso de gestión **IA** y Claude Code instalado e
+iniciado una vez por el usuario de Linux que lo usa (`~/.local/bin/claude`).
+
+- **Nueva sesión**: `claude remote-control` en una carpeta de `FILE_ROOTS`, con nombre y modo de
+  permisos. Muestra el enlace para abrirla y la **pantalla** de la sesión, con unas pocas teclas
+  (Enter, y/n, flechas, Esc) para responder preguntas como «¿confías en esta carpeta?».
+- **Abiertas ahora**: las que abrió el panel y cualquier `claude` que corra en un tmux de ese usuario;
+  se pueden cerrar.
+- **Historial**: las conversaciones guardadas en `~/.claude/projects`, con título, carpeta y última
+  actividad. **Reabrir** lanza `claude --resume <id> --remote-control`; **Borrar** elimina la
+  transcripción, las copias de archivos, sus tareas y sus líneas de `history.jsonl` (no la copia que
+  pueda quedar en claude.ai).
+
+Las sesiones corren en **tmux como ese usuario** (nunca como root), lanzadas con `systemd-run --scope`
+para que sigan vivas aunque se recree el ejecutor; se cierran si se apaga el servidor. El usuario se
+detecta solo (el único con `~/.claude`); si hay varios, indícalo con `CLAUDE_USER`.
+
 ## Configuración (`.env`)
 
 | Variable | Por defecto | Para qué |
@@ -161,6 +185,7 @@ contraseña) y solo con los contenedores detectados. Todo lo que cambia algo que
 | `PUBLIC_URL` | se deduce | URL con la que abres el panel (callback de GitHub y enlace en los correos) |
 | `RESEND_API_KEY` | — | Activa la página Correo y las alertas por correo |
 | `FILE_ROOTS` | `/home,/srv,/mnt,/media` | Carpetas visibles en el gestor de archivos |
+| `CLAUDE_USER` | el único con `~/.claude` | Usuario de Linux de la sección IA (Claude Code) |
 | `DOCKER_RUNTIME` | `runc` | `nvidia` si hay GPU NVIDIA |
 | `MONITOR_PORT` | `7070` | Puerto local del monitor |
 | `PUBLIC_IP_LOOKUP` | `true` | Consulta la IP pública (api.ipify.org, cada 30 min) |

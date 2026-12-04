@@ -3,6 +3,7 @@
 Ejecutar dentro de la imagen (trae las dependencias):
   docker run --rm -v "$PWD/tests:/tests:ro" homelab-monitor:latest python -m unittest discover -s /tests -v
 """
+import importlib
 import os
 import sys
 import tempfile
@@ -17,7 +18,11 @@ os.environ["FILE_ROOTS"] = "/data"
 
 from fastapi import HTTPException  # noqa: E402
 
-from executor import files_ops, firewall_ops, systemd_ops  # noqa: E402
+from executor import files_ops, firewall_ops, host, systemd_ops  # noqa: E402
+
+# otro test pudo importar el ejecutor antes con otro HOST_ROOT: recargar con el de aquí
+importlib.reload(host)
+importlib.reload(files_ops)
 
 
 class FilesTest(unittest.TestCase):

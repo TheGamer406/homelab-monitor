@@ -761,7 +761,7 @@ async function fwRuleDialog() {
 const KIND_ES = { local: "Cuenta del panel", linux: "Usuario Linux", linux_group: "Grupo Linux", github: "GitHub" };
 const VIEW_ES = { overview: "Resumen", alerts: "Alertas", history: "Historial", containers: "Contenedores", processes: "Procesos",
   network: "Red", ports: "Puertos", tailscale: "Tailscale", storage: "Almacenamiento", hardware: "Hardware" };
-const MANAGE_ES = { containers: "Contenedores", files: "Archivos", services: "Servicios", firewall: "Firewall", audit: "Registro", users: "Usuarios", mail: "Correo", minecraft: "Minecraft" };
+const MANAGE_ES = { containers: "Contenedores", files: "Archivos", services: "Servicios", firewall: "Firewall", audit: "Registro", users: "Usuarios", mail: "Correo", minecraft: "Minecraft", ai: "IA (Claude Code)" };
 const ROLE_DESC = { admin: "Todo", operator: "Ve todo · gestiona contenedores y servicios", viewer: "Ve todo · no cambia nada", personalizado: "elige abajo qué ve y qué gestiona" };
 const acc = { data: null };
 

@@ -170,7 +170,7 @@ if MODE == "agent" and TOKEN:
 AUDITED_GETS = ("files/download",)
 NOT_AUDITED = ("fw/preview",)  # solo calcula el comando, no cambia nada
 # prefijo de la acción -> permiso de gestión necesario
-EXEC_CAPS = {"docker/": "containers", "files/": "files", "systemd/": "services", "fw/": "firewall", "mc/": "minecraft"}
+EXEC_CAPS = {"docker/": "containers", "files/": "files", "systemd/": "services", "fw/": "firewall", "mc/": "minecraft", "ai/": "ai"}
 
 if MODE == "hub":
     def node_or_404(node_id: str, who: dict):

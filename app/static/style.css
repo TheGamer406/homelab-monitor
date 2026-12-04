@@ -205,6 +205,7 @@ a.kpi[href]:hover { border-color: var(--line-2); transform: translateY(-1px); }
 .tbl .chev { width: 28px; color: var(--dim); text-align: right; }
 .tbl tr:hover .chev { color: var(--text); }
 .state { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; white-space: nowrap; }
+.show-sm { display: none; }
 .tag { display: inline-block; padding: 1px 7px; margin: 1px 3px 1px 0; border-radius: 5px; background: var(--card-3); color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
 .tag.c { color: var(--c1); }
 .tag.ok { color: var(--ok); }
@@ -333,6 +334,7 @@ a.kpi[href]:hover { border-color: var(--line-2); transform: translateY(-1px); }
   .search input { width: 100%; }
   .search { flex: 1; }
   .hide-sm { display: none; }
+  .show-sm { display: block !important; }
   .top-alerts .chip:not(:first-child) { display: none; }
   .banner { flex-wrap: wrap; }
 }

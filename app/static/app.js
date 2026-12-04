@@ -81,6 +81,8 @@ const ICONS = {
   send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
   cube: '<path d="M21 7.5 12 3 3 7.5v9L12 21l9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',
   heart: '<path d="M12 21s-7.5-4.6-9.5-9.3C1.1 8.4 3 5 6.4 5c2 0 3.6 1.2 4.6 2.7h2C14 6.2 15.6 5 17.6 5 21 5 22.9 8.4 21.5 11.7 19.5 16.4 12 21 12 21z"/>',
+  spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><path d="m6.3 6.3 2.4 2.4M15.3 15.3l2.4 2.4M6.3 17.7l2.4-2.4M15.3 8.7l2.4-2.4"/>',
+  phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
   terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
 };
 const icon = (k, cls = "") => `<svg viewBox="0 0 24 24" class="${cls}">${ICONS[k] || ""}</svg>`;
@@ -107,6 +109,7 @@ const MANAGE = [
   { id: "users", label: "Usuarios", icon: "user", cap: "users" },
   { id: "mail", label: "Correo", icon: "mail", cap: "mail" },
   { id: "minecraft", label: "Minecraft", icon: "cube", cap: "minecraft", group: "games" },
+  { id: "ai", label: "Claude Code", icon: "spark", cap: "ai", group: "ai" },
   { id: "project", label: "Proyecto", icon: "list", cap: "users", hidden: true },  // se abre desde tu usuario
 ];
 const secById = (id) => SECTIONS.find((s) => s.id === id) || MANAGE.find((s) => s.id === id);
@@ -120,6 +123,7 @@ const SIDE_GROUPS = [
   { id: "monitor", label: "Monitor" },
   { id: "manage", label: "Gestión" },
   { id: "games", label: "Juegos" },
+  { id: "ai", label: "IA" },
 ];
 const sideClosed = new Set(JSON.parse(localStorage.getItem("hm-side") || "[]"));
 const saveSide = () => localStorage.setItem("hm-side", JSON.stringify([...sideClosed]));
@@ -243,7 +247,7 @@ async function route() {
   if (changed) {
     stopTimers();
     closeDrawer();
-    Object.assign(state, { nodeId: r.node, snap: null, hist: [], cHist: {}, alertLog: [], prevAlerts: null });
+    Object.assign(state, { nodeId: r.node, exec: null, snap: null, hist: [], cHist: {}, alertLog: [], prevAlerts: null });
     window.scrollTo(0, 0);
     renderShell();
     loadNodes();
@@ -258,11 +262,12 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 
-const EXECUTOR_API = 3;  // versión de ejecutor que espera esta interfaz (ver executor/app.py)
+const EXECUTOR_API = 4;  // versión de ejecutor que espera esta interfaz (ver executor/app.py)
 
 async function checkExecutor() {
   if (!anyManage()) { state.exec = null; return; }
   const id = state.nodeId;
+  const before = state.exec;
   try {
     const r = await fetch(`/api/nodes/${enc(id)}/x/ping`, { cache: "no-store" });
     const d = await r.json();
@@ -270,7 +275,8 @@ async function checkExecutor() {
     state.exec = r.ok ? { ok: true, ...d, outdated: (d.api || 1) < EXECUTOR_API } : { ok: false, error: d.detail };
   } catch (e) { state.exec = { ok: false, error: e.message }; }
   renderSidebar();
-  if (LOADERS[state.sec] && !state.exec.ok) LOADERS[state.sec]();
+  // la página pudo cargarse antes de saber si hay ejecutor («Comprobando…»): recargarla
+  if (LOADERS[state.sec] && (!state.exec.ok || !before?.ok)) LOADERS[state.sec]();
 }
 
 async function loadNodes() {
@@ -319,6 +325,7 @@ function renderSidebar() {
     monitor: SECTIONS.filter((x) => sees(x.id)),
     manage: MANAGE.filter((x) => sees(x.id) && !x.hidden && !x.group),
     games: MANAGE.filter((x) => sees(x.id) && !x.hidden && x.group === "games"),
+    ai: MANAGE.filter((x) => sees(x.id) && !x.hidden && x.group === "ai"),
   };
   const shown = SIDE_GROUPS.filter((g) => groups[g.id].length);
   $("#sideAll").hidden = shown.length < 2;

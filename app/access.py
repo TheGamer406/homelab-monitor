@@ -49,7 +49,7 @@ COOKIE = "hm_session"
 MIN_PASSWORD = 10
 
 VIEW = ["overview", "alerts", "history", "containers", "processes", "network", "ports", "tailscale", "storage", "hardware"]
-MANAGE = ["containers", "files", "services", "firewall", "audit", "users", "mail", "minecraft"]
+MANAGE = ["containers", "files", "services", "firewall", "audit", "users", "mail", "minecraft", "ai"]
 ROLES = {
     "admin": {"view": "*", "manage": "*"},
     "operator": {"view": "*", "manage": ["containers", "services"]},
